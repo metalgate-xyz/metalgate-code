@@ -3,8 +3,8 @@ revision = 5
 requires-python = ">=3.14"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version >= '3.15' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
+    "python_full_version < '3.15' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
     "python_full_version < '3.15' and (platform_machine != 'x86_64' or sys_platform != 'darwin')",
 ]
 
@@ -608,7 +608,7 @@ provides-extras = ["dcode", "test"]
 
 [[package]]
 name = "deepagents"
-version = "0.7.42"
+version = "0.7.43"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "langchain" },
@@ -620,9 +620,9 @@ dependencies = [
     { name = "packaging" },
     { name = "wcmatch" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/29/57/4313a18a1755a0b982a3d829deefcc07edc1beae78f57c17c6017e09fcb3/deepagents-0.7.42.tar.gz", hash = "sha256:c3f675a6313b98ce15567e38a366b90aac6866f9f8593570c00328391610f1d6", size = 355881, upload-time = "2026-11-26T06:07:19.908Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/66/f8/cb73a94ae8f7851b1d3e8cd61e74e5fa32e17612d8368dd85f36c3e1dee7/deepagents-0.7.43.tar.gz", hash = "sha256:0a363b6945a782b95cc5c338b6b13a7a84747b3aded31fb1f0a52f34b2d0f9c1", size = 356702, upload-time = "2026-11-28T22:28:10.368Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/82/c2/c42f3ea17443f2ce185f8abf337da08a6bccb6b32d200861f370f4e92306/deepagents-0.7.42-py3-none-any.whl", hash = "sha256:57d4e1423b0b48d731490d5d1f36aca632b689c67c6d2294570cf7cb032402eb", size = 388391, upload-time = "2026-11-26T06:07:18.167Z" },
+    { url = "https://files.pythonhosted.org/packages/72/57/1cd63458b488d81125c684e9510a17f75f6685324915b320bb1e629ea68c/deepagents-0.7.43-py3-none-any.whl", hash = "sha256:2ecbf1d733de4b29097d15e9a90160512ac3ba38939d74359a7ceb67d24709f0", size = 389159, upload-time = "2026-11-28T22:28:08.83Z" },
 ]
 
 [[package]]
@@ -641,7 +641,7 @@ wheels = [
 
 [[package]]
 name = "deepagents-code"
-version = "0.2.15"
+version = "0.2.16"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiosqlite" },
@@ -682,9 +682,9 @@ dependencies = [
     { name = "tomli-w" },
     { name = "uuid-utils" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/49/f7/dd560efd6a4d3fdcaaf44d3714a6e0930a47137c3b14bcdd79491f63bba9/deepagents_code-0.2.15.tar.gz", hash = "sha256:bbbf197b370d4299ee7b928ee19af19497bf4aa6cd6f26a18d145f5bd9d4ab8d", size = 4643565, upload-time = "2026-11-26T06:22:35.344Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/7f/19152388d8ba086dc5d5396f8721bce08bdd4f3570c7eb2fc3a42924150a/deepagents_code-0.2.16.tar.gz", hash = "sha256:3c6ab01d60fea9dc59557943152aecf174a32e2f12d391439f5a6eaa275c2a8b", size = 4663985, upload-time = "2026-11-28T22:43:55.654Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/06/c7/8ee458018782836708af2594cf059e5ca63cbf15d5cdadd2c2fffa8a6c98/deepagents_code-0.2.15-py3-none-any.whl", hash = "sha256:8dde444718ef587e9061352b33ef52ea4921be35c41e9986fafdf71b4f2dc36c", size = 2501350, upload-time = "2026-11-26T06:22:33.714Z" },
+    { url = "https://files.pythonhosted.org/packages/af/b5/e4c2e052354363e8f4f53ceca8f9a10271e49e0b0fd24fda9a0ab2bcf751/deepagents_code-0.2.16-py3-none-any.whl", hash = "sha256:ff9457c1c63d440fb7aca782acc46d7550f43b30ffa8f01a91a5f77789224f98", size = 2507463, upload-time = "2026-11-28T22:43:53.744Z" },
 ]
 
 [[package]]
@@ -1759,7 +1759,7 @@ dev = [
 requires-dist = [
     { name = "dcode-bubblewrap-sandbox", editable = "bubblewrap-sandbox" },
     { name = "dcode-seatbelt-sandbox", editable = "seatbelt-sandbox" },
-    { name = "deepagents-code", specifier = "==0.2.15" },
+    { name = "deepagents-code", specifier = "==0.2.16" },
     { name = "evroc-dcode", editable = "evroc-dcode" },
     { name = "tree-sitter" },
     { name = "tree-sitter-go" },
