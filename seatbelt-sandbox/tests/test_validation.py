@@ -6,6 +6,7 @@ builder, and the BaseSandbox abstract surface. Some cases exercise
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -300,6 +301,8 @@ class TestProfileText:
         resolved = str(tmp_path.resolve())
         assert f'(allow file-write*\n    (subpath "{resolved}"))' in text
         assert '(literal "/dev/null")' in text
+        assert '(subpath "/private/tmp"))' not in text
+        assert f'(allow file-write*\n    (subpath "{sb._tmpdir.resolve()}"))' in text
         # Default deny covers /Users writes; no explicit write-deny needed.
         assert '(deny file-write*' not in text
 
@@ -357,9 +360,12 @@ class TestEnvScrubbing:
         sb = SeatbeltSandbox("env-test", tmp_path)
         assert sb._env()["HOME"] == str(Path.home())
 
-    def test_tmpdir_inside_launch_dir(self, tmp_path: Path) -> None:
+    def test_tmpdir(self, tmp_path: Path) -> None:
         sb = SeatbeltSandbox("env-test", tmp_path)
-        assert sb._env()["TMPDIR"] == str(tmp_path.resolve() / ".tmp")
+        tmpdir = Path(sb._env()["TMPDIR"])
+        assert tmpdir.parent == Path(tempfile.gettempdir())
+        assert tmpdir.name.startswith("tmp-agent-")
+        assert tmpdir.stat().st_mode & 0o777 == 0o700
 
 
 # provider id validation (no sandbox-exec needed)

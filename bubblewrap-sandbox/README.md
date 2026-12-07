@@ -57,11 +57,13 @@ dcode --sandbox bubblewrap --sandbox-id my-project
   read_paths = ["/home/you/code/other-project"]
   ```
 
-  Writes are confined to the launch dir, the host `/tmp` (bound read-write,
-  so scratch files persist across commands and are shared with the host),
-  and the toolchain cache subpaths compilers and language servers write to
-  (`go`, `.cache/go-build`, `.cargo/registry`, `.cargo/git`, ...). Everything
-  else is either read-only (the system binds) or non-existent.
+  Writes are confined to the launch dir, the sandbox's `/tmp` (the
+  `tmp-agent-*` sandbox temp dir, bind-mounted at `/tmp` so tools honoring
+  TMPDIR and tools hardcoding `/tmp` share one dir; the host temp area is
+  never mounted), and the toolchain cache subpaths compilers and language
+  servers write to (`go`, `.cache/go-build`, `.cargo/registry`,
+  `.cargo/git`, ...). Everything else is either read-only (the system
+  binds) or non-existent.
 - **Environment**: commands run with a minimal, secret-free environment
   (PATH, HOME, TMPDIR, SHELL, LANG). dcode's own environment (typically
   containing API keys and tokens like `OPENAI_API_KEY`, `GITHUB_TOKEN`) is
