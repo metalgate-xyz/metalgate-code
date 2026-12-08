@@ -12,6 +12,24 @@
       "source": "./plugins/context_tools",
       "description": "Real-time contextual symbol search for Go and Python: goto_definition, get_file_outline, get_source, get_callers, get_callees, find_symbol. Backed by ty (Python) and gopls (Go) language servers and tree-sitter.",
       "author": "metalgate"
+    },
+    {
+      "name": "seatbelt_sandbox_awareness",
+      "source": "./plugins/seatbelt_sandbox_awareness",
+      "description": "Injects macOS seatbelt sandbox guidance into the system prompt when dcode runs under the seatbelt sandbox: writable surface, temp dir rules, denied-access protocol.",
+      "author": "metalgate"
+    },
+    {
+      "name": "bubblewrap_sandbox_awareness",
+      "source": "./plugins/bubblewrap_sandbox_awareness",
+      "description": "Injects Linux bubblewrap sandbox guidance into the system prompt when dcode runs under the bubblewrap sandbox: writable surface, temp dir rules, denied-access protocol.",
+      "author": "metalgate"
+    },
+    {
+      "name": "local_sandbox_support",
+      "source": "./plugins/local_sandbox_support",
+      "description": "Makes dcode's offload storage work under local sandboxes (seatbelt, bubblewrap): routes /conversation_history and /large_tool_results backend writes to the real directories under DEEPAGENTS_HOME, preserving compaction archives across sessions.",
+      "author": "metalgate"
     }
   ]
 }

@@ -1,0 +1,12 @@
+{
+  "name": "seatbelt_sandbox_awareness",
+  "version": "0.1.0",
+  "displayName": "Seatbelt Sandbox Awareness",
+  "description": "Injects macOS seatbelt sandbox guidance into the system prompt when dcode runs with --sandbox seatbelt: writable surface, temp dir rules, denied-access protocol.",
+  "author": "metalgate",
+  "extensions": {
+    "com.langchain.deepagents.code": {
+      "pythonExtensions": "./seatbelt_awareness.py"
+    }
+  }
+}

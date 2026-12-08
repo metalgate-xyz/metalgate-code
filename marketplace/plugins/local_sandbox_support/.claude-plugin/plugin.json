@@ -1,0 +1,12 @@
+{
+  "name": "local_sandbox_support",
+  "version": "0.1.0",
+  "displayName": "Local Sandbox Support",
+  "description": "Makes dcode's offload storage work under local sandboxes (seatbelt, bubblewrap): routes /conversation_history and /large_tool_results backend writes to the real directories under DEEPAGENTS_HOME, preserving compaction archives across sessions.",
+  "author": "metalgate",
+  "extensions": {
+    "com.langchain.deepagents.code": {
+      "pythonExtensions": "./local_storage.py"
+    }
+  }
+}

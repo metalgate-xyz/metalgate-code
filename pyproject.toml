@@ -5,7 +5,7 @@ description = "Launch deepagents code CLI with the evroc model provider and the 
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "deepagents-code==0.2.16",
+    "deepagents-code==0.2.18",
     "evroc-dcode",
     "dcode-seatbelt-sandbox",
     "dcode-bubblewrap-sandbox",
@@ -37,6 +37,9 @@ testpaths = [
     "evroc-dcode/tests",
     "marketplace/plugins/dynamic_tools/tests",
     "marketplace/plugins/context_tools/tests",
+    "marketplace/plugins/seatbelt_sandbox_awareness/tests",
+    "marketplace/plugins/bubblewrap_sandbox_awareness/tests",
+    "marketplace/plugins/local_sandbox_support/tests",
     "seatbelt-sandbox/tests",
     "bubblewrap-sandbox/tests",
 ]

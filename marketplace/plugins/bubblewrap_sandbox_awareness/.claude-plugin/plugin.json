@@ -1,0 +1,12 @@
+{
+  "name": "bubblewrap_sandbox_awareness",
+  "version": "0.1.0",
+  "displayName": "Bubblewrap Sandbox Awareness",
+  "description": "Injects Linux bubblewrap sandbox guidance into the system prompt when dcode runs with --sandbox bubblewrap: writable surface, temp dir rules, denied-access protocol.",
+  "author": "metalgate",
+  "extensions": {
+    "com.langchain.deepagents.code": {
+      "pythonExtensions": "./bubblewrap_awareness.py"
+    }
+  }
+}

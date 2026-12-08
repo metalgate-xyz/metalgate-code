@@ -75,6 +75,9 @@ use_responses_api = false
 
 [models.providers.evroc.profile]
 tool_calling = true
+
+[memory]
+auto_save = false
 EOF
 
 # --- Sandbox ----------------------------------------------------------------
@@ -82,15 +85,19 @@ EOF
 # unless explicitly disabled. This keeps each sandbox dependency tied to the
 # platform that provides it and leaves the unsandboxed path a one-line opt-out.
 SANDBOX_ARGS=()
+SANDBOX_PLUGINS=()
 if [[ -z "${DCODE_NO_SANDBOX:-}" ]]; then
     case "$(uname -s)" in
         Darwin)
             SANDBOX_ARGS=(--sandbox seatbelt)
+            SANDBOX_PLUGINS=("seatbelt_sandbox_awareness")
             ;;
         Linux)
             SANDBOX_ARGS=(--sandbox bubblewrap)
+            SANDBOX_PLUGINS=("bubblewrap_sandbox_awareness")
             ;;
     esac
+    SANDBOX_PLUGINS+=("local_sandbox_support")
 fi
 
 # --- Marketplace + plugin (both commands are idempotent) --------------------
@@ -98,6 +105,9 @@ MARKETPLACE_DIR="${SCRIPT_DIR}/marketplace"
 uv --project "${SCRIPT_DIR}" run dcode plugin marketplace add "${MARKETPLACE_DIR}" >/dev/null
 uv --project "${SCRIPT_DIR}" run dcode plugin install "dynamic_tools@metalgate-extensions" >/dev/null
 uv --project "${SCRIPT_DIR}" run dcode plugin install "context_tools@metalgate-extensions" >/dev/null
+for plugin in ${SANDBOX_PLUGINS[@]+"${SANDBOX_PLUGINS[@]}"}; do
+    uv --project "${SCRIPT_DIR}" run dcode plugin install "${plugin}@metalgate-extensions" >/dev/null
+done
 
 # --- Launch -----------------------------------------------------------------
 # `${SANDBOX_ARGS[@]+"${SANDBOX_ARGS[@]}"}` is the bash-3.2-safe empty-array
