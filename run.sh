@@ -105,6 +105,7 @@ MARKETPLACE_DIR="${SCRIPT_DIR}/marketplace"
 uv --project "${SCRIPT_DIR}" run dcode plugin marketplace add "${MARKETPLACE_DIR}" >/dev/null
 uv --project "${SCRIPT_DIR}" run dcode plugin install "dynamic_tools@metalgate-extensions" >/dev/null
 uv --project "${SCRIPT_DIR}" run dcode plugin install "context_tools@metalgate-extensions" >/dev/null
+uv --project "${SCRIPT_DIR}" run dcode plugin install "lazy-mcp@metalgate-extensions" >/dev/null
 for plugin in ${SANDBOX_PLUGINS[@]+"${SANDBOX_PLUGINS[@]}"}; do
     uv --project "${SCRIPT_DIR}" run dcode plugin install "${plugin}@metalgate-extensions" >/dev/null
 done

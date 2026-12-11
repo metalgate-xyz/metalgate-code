@@ -30,6 +30,12 @@
       "source": "./plugins/local_sandbox_support",
       "description": "Makes dcode's offload storage work under local sandboxes (seatbelt, bubblewrap): routes /conversation_history and /large_tool_results backend writes to the real directories under DEEPAGENTS_HOME, preserving compaction archives across sessions.",
       "author": "metalgate"
+    },
+    {
+      "name": "lazy-mcp",
+      "source": "./plugins/lazy-mcp",
+      "description": "Declares the lazy-mcp stdio MCP server so dcode spawns it with the project root as its cwd instead of the backend scratch directory that user-level servers inherit.",
+      "author": "metalgate"
     }
   ]
 }

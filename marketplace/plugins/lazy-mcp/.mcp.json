@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "lazy-mcp": {
+      "command": "lazy-mcp",
+      "args": ["--config", "${DEEPAGENTS_HOME}/servers.json"],
+      "cwd": "${CLAUDE_PROJECT_DIR}"
+    }
+  }
+}
