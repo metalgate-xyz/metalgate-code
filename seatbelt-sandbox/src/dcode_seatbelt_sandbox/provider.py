@@ -15,8 +15,9 @@ broadly across the host (required for process bootstrap) but **denied
 under ``/Users``**, then re-allowed for the launch directory and any
 ``read_paths`` (configured via
 ``[sandboxes.providers.seatbelt.params]`` in ``~/.deepagents/config.toml``).
-Writes are confined to the launch directory (plus ``/dev/null`` for shell
-redirections). System files outside ``/Users`` stay readable (Apple's,
+Writes are confined to the launch directory, the sandbox temp dir
+(``$TMPDIR``, see `_sandbox_tmpdir`), and ``/dev/null`` for shell
+redirections. System files outside ``/Users`` stay readable (Apple's,
 reinstallable). Network is **allowed by default** (coding work needs it:
 pip, npm, git, tests, dev servers); pass ``network=False`` to opt out.
 Every operation -- ``execute``, ``upload_files``, ``download_files`` --
@@ -44,6 +45,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import uuid
 from collections.abc import Callable
@@ -159,6 +161,12 @@ def _running_venv() -> Path | None:
     return Path(sys.prefix).resolve()
 
 
+def _sandbox_tmpdir() -> Path:
+    """Sandbox temp dir (``tmp-agent-*`` via mkdtemp): one per sandbox
+    instance, reused by every command so scratch files survive executes."""
+    return Path(tempfile.mkdtemp(prefix="tmp-agent-"))
+
+
 def _agent_home() -> Path:
     """Return the dcode profile root (``DEEPAGENTS_HOME`` or the default)."""
     raw = os.environ.get("DEEPAGENTS_HOME")
@@ -242,14 +250,13 @@ _PROFILE_HEADER = """\
 (allow file-write*
     (subpath "{launch}"))
 (allow file-write*
-    (literal "/dev/null"))
-;; Go's toolchain (`go list`, `go build`) creates temp work dirs under /tmp
-;; (via /tmp, not TMPDIR), so a coding sandbox must allow writing there.
+    (subpath "{tmpdir}"))
 (allow file-write*
-    (subpath "/private/tmp"))
+    (literal "/dev/null"))
 """
 """Static part of the SBPL profile. Placeholders:
 - ``{launch}``: the resolved (canonical, non-symlink) launch dir.
+- ``{tmpdir}``: the resolved sandbox temp dir.
 - ``{ancestor_metadata}``: metadata-only re-allow rules for ``/Users`` and
   each launch-dir ancestor (for `cd` traversal).
 - ``{read_allows}``: full read re-allow rules for the launch dir, the curated
@@ -531,10 +538,10 @@ class SeatbeltSandbox(BaseSandbox):
     ``(deny default)`` (dyld shared cache, frameworks, ``/opt/homebrew``,
     locale data) -- but reads of ``/Users`` are denied, then re-allowed for
     the launch directory and any ``read_paths``. **Writes** are confined to
-    the launch directory (plus ``/dev/null``). System files outside
-    ``/Users`` remain readable. Network is allowed by default unless
-    ``network=False`` was passed at creation. Each command runs with a
-    minimal, secret-free environment (PATH, HOME, TMPDIR, SHELL, LANG)
+    the launch directory, the sandbox temp dir, and ``/dev/null``. System
+    files outside ``/Users`` remain readable. Network is allowed by default
+    unless ``network=False`` was passed at creation. Each command runs with
+    a minimal, secret-free environment (PATH, HOME, TMPDIR, SHELL, LANG)
     instead of inheriting dcode's process environment.
 
     ``upload_files`` and ``download_files`` are routed through ``execute``
@@ -560,13 +567,10 @@ class SeatbeltSandbox(BaseSandbox):
         self._launch = launch_dir.resolve()
         self._network = network
         self._read_paths = list(read_paths) if read_paths else []
+        self._tmpdir = _sandbox_tmpdir()
         # The Seatbelt profile is written at most once per instance, on the
         # first execute()/upload_files()/download_files() call (see
-        # _ensure_profile). Constructing a sandbox does not touch the
-        # filesystem -- this keeps the validation suite (which probes
-        # _profile_text() and the abstract surface without sandbox-exec) free
-        # of side effects, and defers the write to when a profile is actually
-        # needed.
+        # _ensure_profile), so no reader observes a half-written file.
         self._profile_path: Path | None = None
         self._profile_lock = threading.Lock()
 
@@ -599,9 +603,7 @@ class SeatbeltSandbox(BaseSandbox):
                 "PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
             ),
             "HOME": str(Path.home()),
-            # TMPDIR inside the launch dir (a writable area); created lazily by
-            # the sandboxed command itself, not by the provider process.
-            "TMPDIR": str(self._launch / ".tmp"),
+            "TMPDIR": str(self._tmpdir),
             "SHELL": "/bin/sh",
             "LANG": "en_US.UTF-8",
         }
@@ -613,6 +615,7 @@ class SeatbeltSandbox(BaseSandbox):
         ancestor_metadata = _ancestor_metadata_rules(launch)
         header = _PROFILE_HEADER.format(
             launch=launch,
+            tmpdir=str(self._tmpdir.resolve()),
             read_allows=read_allows,
             write_allows=write_allows,
             ancestor_metadata=ancestor_metadata,

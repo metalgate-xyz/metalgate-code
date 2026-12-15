@@ -26,7 +26,8 @@ invisible rather than merely denied: `~/.ssh`, `~/.aws`, other users' files,
 ``[sandboxes.providers.bubblewrap.params]`` in ``~/.deepagents/config.toml``)
 adds extra read-only bind mounts on top of that.
 
-Writes are confined to the launch dir, the host `/tmp`, and the curated
+Writes are confined to the launch dir, the sandbox's ``/tmp`` (the
+``tmp-agent-*`` sandbox temp dir, bind-mounted at ``/tmp``), and the curated
 toolchain cache subpaths that compilers and language servers write to.
 Everything else is either read-only (system binds) or non-existent.
 Network is **allowed by default** (coding work needs it:
@@ -60,6 +61,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -375,6 +377,12 @@ def _existing(paths: list[str]) -> list[str]:
     return out
 
 
+def _sandbox_tmpdir() -> Path:
+    """Sandbox temp dir (``tmp-agent-*`` via mkdtemp): one per sandbox
+    instance, reused by every command so scratch files survive executes."""
+    return Path(tempfile.mkdtemp(prefix="tmp-agent-"))
+
+
 def _bind_ancestor_args(
     path: str,
     already_bound: set[str],
@@ -466,6 +474,7 @@ class BubblewrapSandbox(BaseSandbox):
         self._launch = launch_dir.resolve()
         self._network = network
         self._read_paths = list(read_paths) if read_paths else []
+        self._tmpdir = _sandbox_tmpdir()
         # The bwrap argv is a pure function of construction-time state, so it
         # is recomputed on every call (there is no on-disk profile to cache,
         # unlike the seatbelt provider's SBPL file). Concurrent executes are
@@ -500,9 +509,9 @@ class BubblewrapSandbox(BaseSandbox):
                 "PATH", "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/snap/bin"
             ),
             "HOME": str(Path.home()),
-            # TMPDIR inside the launch dir (a writable area); created lazily by
-            # the sandboxed command itself, not by the provider process.
-            "TMPDIR": str(self._launch / ".tmp"),
+            # Tools that honor TMPDIR and tools that hardcode /tmp share
+            # the same dir.
+            "TMPDIR": "/tmp",
             "SHELL": "/bin/sh",
             "LANG": "en_US.UTF-8",
         }
@@ -572,12 +581,7 @@ class BubblewrapSandbox(BaseSandbox):
             bound.add(dst)
         argv += ["--proc", "/proc", "--dev", "/dev"]
         bound.update({"/proc", "/dev"})
-        # The host /tmp, bound read-write like seatbelt does: toolchains need
-        # a writable /tmp (e.g. `go build` creates temp work dirs there, not
-        # under TMPDIR), and a scratch area that persists across execute
-        # calls and is shared with the host (a fresh per-invocation tmpfs
-        # loses files between commands and hides host scratch files).
-        argv += ["--bind", "/tmp", "/tmp"]
+        argv += ["--bind", str(self._tmpdir), "/tmp"]
         bound.add("/tmp")
 
         # --- Launch dir (read/write) ---------------------------------------

@@ -6,6 +6,7 @@ exercise `bwrap`, so these require Linux.
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -226,15 +227,26 @@ class TestArgvConstruction:
         argv = sb._bwrap_argv("echo hi")
         resolved = str(tmp_path.resolve())
         # --bind is rw; the launch dir appears as both src and dst at its
-        # real path. Scan the pairs: other rw binds (/tmp) precede it, and a
-        # /tmp bound after the launch dir would shadow it when the launch
-        # dir lives under /tmp (as pytest's tmp_path does).
+        # real path. Scan the pairs: the /tmp bind precedes it, and a /tmp
+        # destination bound after the launch dir would shadow it when the
+        # launch dir lives under /tmp (as pytest's tmp_path does).
         binds = [
             (argv[i + 1], argv[i + 2])
             for i in range(len(argv) - 2)
             if argv[i] == "--bind"
         ]
         assert (resolved, resolved) in binds
+
+    def test_argv_binds_tmpdir_at_tmp(self, tmp_path: Path) -> None:
+        sb = BubblewrapSandbox("argv-test", tmp_path)
+        argv = sb._bwrap_argv("echo hi")
+        binds = [
+            (argv[i + 1], argv[i + 2])
+            for i in range(len(argv) - 2)
+            if argv[i] == "--bind"
+        ]
+        assert (str(sb._tmpdir), "/tmp") in binds
+        assert ("/tmp", "/tmp") not in binds
 
     def test_argv_binds_system_ro(self, tmp_path: Path) -> None:
         sb = BubblewrapSandbox("argv-test", tmp_path)
@@ -303,9 +315,14 @@ class TestEnvScrubbing:
         sb = BubblewrapSandbox("env-test", tmp_path)
         assert sb._env()["HOME"] == str(Path.home())
 
-    def test_tmpdir_inside_launch_dir(self, tmp_path: Path) -> None:
+    def test_tmpdir(self, tmp_path: Path) -> None:
         sb = BubblewrapSandbox("env-test", tmp_path)
-        assert sb._env()["TMPDIR"] == str(tmp_path.resolve() / ".tmp")
+        # TMPDIR is /tmp: inside the sandbox that path is the tmp-agent dir.
+        assert sb._env()["TMPDIR"] == "/tmp"
+        host_dir = sb._tmpdir
+        assert host_dir.parent == Path(tempfile.gettempdir())
+        assert host_dir.name.startswith("tmp-agent-")
+        assert host_dir.stat().st_mode & 0o777 == 0o700
 
 
 # provider id validation (no bwrap needed)

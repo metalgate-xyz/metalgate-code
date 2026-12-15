@@ -1,0 +1,7 @@
+{
+  "name": "lazy-mcp",
+  "version": "0.1.0",
+  "displayName": "lazy-mcp",
+  "description": "Declares the lazy-mcp stdio MCP server so dcode spawns it with the project root as its cwd instead of the backend scratch directory that user-level servers inherit.",
+  "author": "metalgate"
+}
