@@ -7,8 +7,9 @@
 #
 # Environment:
 #   EVROC_API_KEY    API key for the evroc platform (required).
-#   EVROC_MODEL      Model identifier (optional, default: zai-org/GLM-5.2).
+#   EVROC_MODEL      Model identifier (optional, default: zai-org/GLM-5.3).
 #   EVROC_BASE_URL   Override the evroc base URL (optional).
+#   EVROC_STREAM_USAGE  Set to 0/false/no to stop sending stream_options.
 #   DCODE_NO_SANDBOX Set to any non-empty value to launch unsandboxed.
 #
 # The virtual environment is always taken from this script's directory via
@@ -33,8 +34,8 @@ fi
 
 : "${EVROC_API_KEY:?EVROC_API_KEY is required. Set it to your evroc platform API key.}"
 export EVROC_API_KEY
-export EVROC_MODEL="${EVROC_MODEL:-zai-org/GLM-5.2}"
-export EVROC_BASE_URL="${EVROC_BASE_URL:-https://models.think.cloud.evroc.com/v1}"
+export EVROC_MODEL="${EVROC_MODEL:-zai-org/GLM-5.3}"
+export EVROC_BASE_URL="${EVROC_BASE_URL:-https://models.think.evroc.com/v1}"
 
 export DEEPAGENTS_CODE_EXPERIMENTAL=1
 export DEEPAGENTS_HOME="${SCRIPT_DIR}/.metalgate"

@@ -2,75 +2,17 @@
 
 A uv project that launches the [deepagents code](https://docs.langchain.com/oss/deepagents/code/overview) (`dcode`) CLI with:
 
-- **`evroc-dcode`** — a pip-installed model provider package (`ChatOpenAI` subclass) wired through `config.toml` as an arbitrary provider via `class_path`. Models are fetched dynamically from the evroc API at launch and written to `evroc-dcode/data/_profiles.py` so the `/model` switcher is populated.
-- **`dynamic_tools`** — a dcode marketplace plugin that dynamically loads `.py` tool files from `.metalgate/tools` (scanned under the current project root **and** the agent project root) and registers their callables as model tools. Installed automatically by `run.sh`.
-
-## How it works
-
-### Model provider (`evroc-dcode` package)
-
-The evroc endpoint (`https://models.think.cloud.evroc.com/v1`) speaks the OpenAI Chat Completions API. `evroc-dcode` is a pip-installable package providing `ChatModel` — a thin `ChatOpenAI` subclass. `config.toml` registers it as an arbitrary provider:
-
-```toml
-[models.providers.evroc]
-class_path = "evroc_dcode:ChatModel"
-api_key_env = "EVROC_API_KEY"
-base_url = "https://models.think.cloud.evroc.com/v1"
-models = ["zai-org/GLM-5.2", ...]
-
-[models.providers.evroc.params]
-use_responses_api = false
-```
-
-dcode imports `ChatModel` via `importlib.import_module("evroc_dcode")` and instantiates it with `model=`, `base_url=`, `api_key=`, and any `params` from the config table.
-
-### Model discovery (`_profiles.py`)
-
-dcode discovers models for `class_path` providers by reading `<package>.data._profiles` — a `_PROFILES` dict bundled inside the package, the same way `langchain_openai/data/_profiles.py` works for the built-in `openai` provider. At launch, `run.sh` calls `evroc-dcode.generate_profiles()` which fetches `GET /models` from the evroc API and writes `evroc-dcode/data/_profiles.py` dynamically.
-
-### Dynamic tools (marketplace plugin)
-
-Packaged as a dcode plugin inside a [marketplace](https://docs.langchain.com/oss/deepagents/code/plugins#create-a-marketplace). `run.sh` registers the marketplace and installs the plugin; dcode auto-discovers the extension. At startup it scans `TOOLS_DIRNAME` (`.metalgate/tools`) under two roots, de-duplicated by path:
-
-1. **Current project root** (`api.cwd`) — the project the agent is editing. Agent-authored tool files (written by `write_tool_file`) land here.
-2. **Agent project root** — derived from the parent of `DEEPAGENTS_HOME` (`run.sh` sets `DEEPAGENTS_HOME=<repo>/.metalgate`, so the parent is the repo root). Project-wide tools defined here are available in every session. Falls back to the current project root when `DEEPAGENTS_HOME` is unset.
-
-Each `.py` file is imported once; every top-level callable (or name in `__all__`) becomes a model tool via `register_tool()`. The extension also exposes three agent-callable tools: `write_tool_file`, `reload_dynamic_tools`, and `list_dynamic_tools`.
-
-> **Caveat:** the first registration for a tool name wins, so editing an already-loaded tool's code does not hot-swap it live — only brand-new function names are picked up without a `/restart`.
-
-> Python extensions require `DEEPAGENTS_CODE_EXPERIMENTAL=1` (set by `run.sh`).
-
-## Project structure
-
-```
-pyproject.toml                              # uv project: deepagents-code==0.1.65 + evroc-dcode (path dep)
-run.sh                                      # fetches models, generates config.toml, installs plugin, launches dcode
-evroc-dcode/                                # pip-installable provider package
-├── pyproject.toml                          # hatchling build, deps: langchain-openai, requests
-└── evroc_dcode/
-    ├── __init__.py                         # exports ChatModel, fetch_models, generate_profiles
-    ├── chat_model.py                       # ChatModel(ChatOpenAI) — class_path = "evroc_dcode:ChatModel"
-    ├── models.py                           # fetch_models() + generate_profiles() — dynamic discovery
-    └── data/
-        ├── __init__.py
-        └── _profiles.py                    # _PROFILES dict — read by dcode, generated at launch
-marketplace/
-├── .claude-plugin/marketplace.json         # marketplace catalog (name + plugins[])
-└── plugins/dynamic_tools/
-    ├── .claude-plugin/plugin.json
-    └── extension/
-        ├── __init__.py
-        ├── dynamic_tools.py                # scan/import/register .py tool files
-        └── factory.py                      # wires scanner + agent-facing tools into ExtensionAPI
-```
+- **`evroc-dcode`** — a pip-installed model provider package (`ChatOpenAI` subclass) wired through `config.toml` as an arbitrary provider via `class_path`.
+- **Marketplace plugins** — `dynamic_tools`, `context_tools`, and `lazy-mcp` are installed on every launch; sandbox plugins are added when running sandboxed (see below).
 
 ## Setup
 
 ```bash
-uv python install 3.13
+uv python install 3.14
 uv sync
 ```
+
+`run.sh` auto-loads `~/.metalgate/.env` if present; the environment takes precedence over the file.
 
 ## Usage
 
@@ -79,16 +21,77 @@ uv sync
 EVROC_API_KEY=sk-... ./run.sh
 
 # Pass dcode arguments through
-EVROC_API_KEY=sk-... ./run.sh --model evroc:zai-org/GLM-5.2
+EVROC_API_KEY=sk-... ./run.sh --model evroc:zai-org/GLM-5.3
 ```
+
+## Configuration
+
+`run.sh` generates `.metalgate/config.toml` on **every launch**; hand edits to that file are lost. The supported way to configure the launch is environment variables (see the table below). The generated file registers the evroc provider for dcode with `class_path = "evroc_dcode:ChatModel"`, `use_responses_api = false` (evroc implements Chat Completions, not Responses), and `tool_calling = true`. The default model comes from `EVROC_MODEL`.
+
+`ChatModel` defaults `stream_usage=True` so dcode's token/context counter receives usage chunks; set `EVROC_STREAM_USAGE=0` (or `false`/`no`) to opt out.
 
 ### Environment variables
 
-| Variable          | Required | Default                                   | Description                     |
-| ----------------- | -------- | ----------------------------------------- | ------------------------------- |
-| `EVROC_API_KEY`   | yes      | —                                         | API key for the evroc platform. |
-| `EVROC_MODEL`     | no       | `zai-org/GLM-5.2`                         | Default model identifier.       |
-| `EVROC_BASE_URL`  | no       | `https://models.think.cloud.evroc.com/v1` | Override the evroc base URL.    |
+| Variable             | Required | Default                              | Description                                                     |
+| -------------------- | -------- | ------------------------------------ | --------------------------------------------------------------- |
+| `EVROC_API_KEY`      | yes      | —                                    | API key for the evroc platform.                                 |
+| `EVROC_MODEL`        | no       | `zai-org/GLM-5.3`                    | Model identifier; used for the default model.                   |
+| `EVROC_BASE_URL`     | no       | `https://models.think.evroc.com/v1`  | Override the evroc base URL.                                    |
+| `EVROC_STREAM_USAGE` | no       | on                                   | Set to `0`/`false`/`no` to stop sending `stream_options`; dcode's token/context counter will read 0. |
+| `DCODE_NO_SANDBOX`   | no       | unset                                | Set to any non-empty value to launch unsandboxed.               |
+
+`run.sh` also exports `EVROC_DATA_DIR=<repo>/.evroc` (absolute path so model discovery works regardless of cwd), `DEEPAGENTS_HOME=<repo>/.metalgate`, and `DEEPAGENTS_CODE_EXPERIMENTAL=1`.
+
+## What `run.sh` does at launch
+
+1. Generates `.metalgate/config.toml` for the evroc provider.
+2. Refreshes `.evroc/models.json` from the evroc API; on failure the previous list is used.
+3. Installs the marketplace plugins and launches dcode under seatbelt (macOS) or bubblewrap (Linux).
+
+## Dynamic tools
+
+`.metalgate/tools` holds agent-authored tool files. Callables are registered as model tools at startup. The extension exposes `write_tool_file`, `reload_dynamic_tools`, and `list_dynamic_tools` to the agent. A tool whose code changed after first registration keeps the old definition until dcode restarts; only new function names are picked up by a reload.
+
+## Marketplace plugins installed by `run.sh`
+
+| Plugin | When | Purpose |
+| ------ | ---- | ------- |
+| `dynamic_tools` | always | Register `.py` tools from `.metalgate/tools` as model tools. |
+| `context_tools` | always | Symbol search for Go and Python. |
+| `lazy-mcp` | always | Spawn the lazy-mcp MCP server from the project root. |
+| `seatbelt_sandbox_awareness` / `bubblewrap_sandbox_awareness` | sandboxed | Sandbox guidance for the current platform. |
+| `local_sandbox_support` | sandboxed | Keep dcode offload storage inside `DEEPAGENTS_HOME`. |
+
+## Project structure
+
+```
+pyproject.toml                              # uv project: deepagents-code + evroc-dcode (path dep), requires-python >=3.14
+run.sh                                      # fetches models, generates config.toml, installs plugins, launches dcode
+scripts/fetch_models.py                     # fetch evroc /models -> .evroc/models.json (failure is non-fatal)
+evroc-dcode/                                # pip-installable provider package
+├── pyproject.toml                          # hatchling build, deps: langchain-openai, requests
+└── evroc_dcode/
+    ├── __init__.py                         # exports ChatModel, fetch_model_records, fetch_models, load_model_ids, save_models
+    ├── chat_model.py                       # ChatModel(ChatOpenAI) — class_path = "evroc_dcode:ChatModel"
+    ├── models.py                           # fetch/save/load model records for .evroc/models.json
+    └── data/
+        ├── __init__.py
+        └── _profiles.py                    # builds _PROFILES from models.json at import time
+marketplace/
+├── .claude-plugin/marketplace.json         # marketplace catalog (name + plugins[])
+└── plugins/                                # dynamic_tools, context_tools, lazy-mcp, sandbox awareness, local_sandbox_support
+seatbelt-sandbox/                           # dcode-seatbelt-sandbox (macOS)
+bubblewrap-sandbox/                         # dcode-bubblewrap-sandbox (Linux)
+```
+
+## Contributing
+
+```bash
+uv sync
+uv run pytest
+```
+
+The full suite includes the platform-dependent sandbox package tests — the seatbelt tests expect macOS, the bubblewrap tests expect Linux. `config.toml` is generated by `run.sh`; change `run.sh` (or `evroc-dcode/`) rather than that file.
 
 ## Publishing the marketplace
 
@@ -98,4 +101,3 @@ Push `marketplace/` to a Git repository, then users add it:
 dcode plugin marketplace add owner/marketplace-repo
 dcode plugin install dynamic_tools@metalgate-extensions
 ```
-``

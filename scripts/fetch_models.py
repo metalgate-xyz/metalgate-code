@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import logging
 
-from evroc_dcode import save_models
+from evroc_dcode import fetch_model_records, save_models
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-ids = save_models()
+ids = save_models(fetch_model_records())
 print(f"Fetched {len(ids)} models")
