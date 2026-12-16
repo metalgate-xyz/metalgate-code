@@ -398,6 +398,9 @@ class Tracer(ABC):
     # Set by subclasses.
     _ts_config: TreeSitterConfig
 
+    # File suffixes accepted by the tool layer; set by subclasses.
+    file_suffixes: tuple[str, ...] = ()
+
     def __init__(
         self,
         root: str,
@@ -412,6 +415,19 @@ class Tracer(ABC):
         self._open_docs: set[str] = set()
 
     # File reading
+
+    def check_file_suffix(self, file: str) -> str | None:
+        """Error message if *file* is not of this language, else None."""
+        if not self.file_suffixes:
+            return None
+        suffix = Path(file).suffix
+        if suffix and suffix not in self.file_suffixes:
+            supported = ", ".join(self.file_suffixes)
+            return (
+                f"{file}: unsupported file type {suffix!r}; this project's "
+                f"code tools handle {supported} files only"
+            )
+        return None
 
     def _read_file(self, file: str, limit: int = 10000) -> str:
         """Read file content directly from the host filesystem."""

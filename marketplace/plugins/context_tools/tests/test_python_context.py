@@ -39,7 +39,7 @@ def tools():
         db_path = f.name
 
     cache = CodeCache(db_path)
-    tracer = _create_tracer(root=str(SAMPLE_DIR), cache=cache)
+    tracer = _create_tracer(root=str(SAMPLE_DIR), cache=cache, language="python")
     (
         goto_def,
         outline,

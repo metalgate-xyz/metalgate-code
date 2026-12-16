@@ -283,6 +283,8 @@ class PythonTracer(Tracer):
 
     _ts_config = _PY_CONFIG
 
+    file_suffixes = (".py", ".pyi")
+
     _def_keywords = ("async def ", "def ", "class ")
 
     def __init__(

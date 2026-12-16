@@ -292,6 +292,8 @@ class GoTracer(Tracer):
         member_field_name="field",
     )
 
+    file_suffixes = (".go",)
+
     _def_keywords = ("func ", "type ")
 
     def __init__(

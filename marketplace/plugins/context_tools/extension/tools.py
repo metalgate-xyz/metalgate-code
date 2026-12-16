@@ -11,7 +11,11 @@ from .tracer_base import Tracer
 
 
 def make_tools(tracer: Tracer) -> list:
-    """Return the six code-navigation tool functions bound to `tracer`."""
+    """Return the code-navigation tool functions bound to `tracer`.
+
+    File-taking tools reject files whose suffix is not in
+    `tracer.file_suffixes`, returning an ``{"error": ...}`` result.
+    """
 
     def goto_definition(
         file: str,
@@ -46,6 +50,9 @@ def make_tools(tracer: Tracer) -> list:
             #    "signature": "def validate_address(addr) -> bool",
             #    "docstring": "Check address has all required keys...", ...}
         """
+        error = tracer.check_file_suffix(file)
+        if error:
+            return {"error": error}
         result = tracer.goto_definition(file, line, name)
         return result or {}
 
@@ -72,6 +79,9 @@ def make_tools(tracer: Tracer) -> list:
             #      "line": 45, "end_line": 61, ...},
             #   ]
         """
+        error = tracer.check_file_suffix(file)
+        if error:
+            return [{"error": error}]
         return tracer.get_file_outline(file)
 
     def get_source(file: str, line: int, context: int = 60) -> dict:
@@ -100,6 +110,9 @@ def make_tools(tracer: Tracer) -> list:
             # → {"start_line": 34, "end_line": 41, "fallback": false,
             #    "source": "def validate_address(addr: dict) -> bool:\n ..."}
         """
+        error = tracer.check_file_suffix(file)
+        if error:
+            return {"error": error}
         return tracer.get_source(file, line, context)
 
     def get_callers(file: str, line: int) -> list[dict]:
@@ -136,6 +149,9 @@ def make_tools(tracer: Tracer) -> list:
             #      "name": "validate_address", "caller": "test_address", ...},
             #   ]
         """
+        error = tracer.check_file_suffix(file)
+        if error:
+            return [{"error": error}]
         return tracer.get_callers(file, line)
 
     def get_callees(file: str, line: int) -> list[dict]:
@@ -164,6 +180,9 @@ def make_tools(tracer: Tracer) -> list:
             for c in callees:
                 src = get_source(c["file"], c["line"])  # read its body
         """
+        error = tracer.check_file_suffix(file)
+        if error:
+            return [{"error": error}]
         return tracer.get_callees(file, line)
 
     def find_symbol(name: str) -> list[dict]:

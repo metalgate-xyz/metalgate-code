@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from .cache import CodeCache
 from .go_tracer import GoTracer
@@ -28,6 +28,9 @@ from .tracer_base import Tracer
 
 if TYPE_CHECKING:
     from deepagents_code.extensions import ExtensionAPI
+
+_Language = Literal["go", "python"]
+"""Languages with a tracer; detection returning None means "unsupported"."""
 
 
 def _venv_bin() -> str | None:
@@ -43,24 +46,31 @@ def _venv_bin() -> str | None:
     return None
 
 
-def _detect_language(root: str) -> str:
-    """Detect the dominant language of the project."""
+def _detect_language(root: str) -> _Language | None:
+    """Detect the dominant language of the project, or None if unknown.
+
+    None means unsupported: callers register no tools rather than
+    binding the wrong language's engine to the project.
+    """
     root_path = Path(root)
     if (root_path / "go.mod").exists():
         return "go"
-    # Default to Python if no go.mod found.
-    return "python"
+    for marker in ("pyproject.toml", "setup.py", "requirements.txt"):
+        if (root_path / marker).exists():
+            return "python"
+    if next(root_path.glob("*.py"), None) is not None:
+        return "python"
+    return None
 
 
 def _create_tracer(
     root: str,
     cache: CodeCache,
-    language: str | None = None,
+    language: _Language,
 ) -> Tracer:
-    """Create the appropriate tracer for the detected language."""
-    if language is None:
-        language = _detect_language(root)
-
+    """Create the tracer for a known *language*; detection is the
+    caller's job (`_detect_language`).
+    """
     if language == "go":
         return GoTracer(root=root, cache=cache)
     return PythonTracer(root=root, cache=cache, venv_bin=_venv_bin())
@@ -69,14 +79,19 @@ def _create_tracer(
 def get_code_tools(
     cwd: str,
     cache_path: str | None = None,
-    language: str | None = None,
+    language: _Language | None = None,
 ) -> list:
-    """Build and return the six code-navigation tool functions.
+    """Build and return the code-navigation tool functions.
 
-    Used by the extension factory and by tests. Runs host-side: file
-    access is direct on the host filesystem, and the language server runs
-    as a local subprocess.
+    Detects the language when not given and returns an empty list for a
+    project it cannot classify. Used by the extension factory and by
+    tests.
     """
+    if language is None:
+        language = _detect_language(cwd)
+        if language is None:
+            return []
+
     if cache_path is None:
         cache_path = str(Path(cwd) / ".metalgate" / "context_cache.db")
 
@@ -87,21 +102,21 @@ def get_code_tools(
 
 
 async def extension(api: ExtensionAPI) -> None:
-    """Register the contextual symbol search tools for this session.
+    """Register the code-navigation tools for this session.
 
-    Detects the project language (Go if ``go.mod`` is present, else
-    Python), builds the language-specific tracer against ``api.cwd``, and
-    registers the six code-navigation tools. Registers an ``on_shutdown``
-    hook so the language-server subprocess is torn down when the session
-    ends.
+    Registers nothing when the project language is neither Go nor Python.
     """
+    language = await asyncio.to_thread(_detect_language, str(api.cwd))
+    if language is None:
+        return
+
     cache_path = str(Path(api.cwd) / ".metalgate" / "context_cache.db")
     # mkdir + SQLite open are blocking; offload them off the event loop.
     await asyncio.to_thread(
         lambda: Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
     )
     cache = await asyncio.to_thread(CodeCache, cache_path)
-    tracer = await asyncio.to_thread(_create_tracer, str(api.cwd), cache)
+    tracer = await asyncio.to_thread(_create_tracer, str(api.cwd), cache, language)
 
     for tool in make_tools(tracer):
         api.register_tool(tool)
