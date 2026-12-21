@@ -62,6 +62,8 @@ cat > "${DEEPAGENTS_HOME}/config.toml" <<EOF
 
 [models]
 default = "evroc:${EVROC_MODEL}"
+# MCP tools bind directly; no search_tools/call_tool dispatch layer.
+provider_tool_search = false
 
 [models.providers.evroc]
 display_name = "evroc"
