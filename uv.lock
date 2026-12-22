@@ -618,7 +618,7 @@ wheels = [
 
 [[package]]
 name = "deepagents-code"
-version = "0.2.28"
+version = "0.2.29"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiosqlite" },
@@ -659,9 +659,9 @@ dependencies = [
     { name = "tomli-w" },
     { name = "uuid-utils" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/52/15/0cd0d97c0f900a9d05eabc2d4d9a40fef0cdcd9160feca6457b2bfa619fd/deepagents_code-0.2.28.tar.gz", hash = "sha256:816ff9acd9e678ab2d2ce8aaa4f4254d78e949d34a2ca3b8b06cf2ef2d30202f", size = 4895535, upload-time = "2026-12-21T07:28:54.742Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dd/41/cc23924b64a0e0fa810b1dbc6eb311a564e9131fe8b15a3aada4004c19c5/deepagents_code-0.2.29.tar.gz", hash = "sha256:d4c7a121e24bc7fc0c52652ee6f22fe7583c8f2199e9daa580a53eefaf87059b", size = 4900994, upload-time = "2026-12-22T01:14:48.381Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c9/c2/3bb50a67f031455989c9334132603c34aa9023160fac129c32456aa77b17/deepagents_code-0.2.28-py3-none-any.whl", hash = "sha256:01781e191dfecdf0677bfc02a0d503a04c47595bfeda5ab1a1ccf94d8678e3af", size = 2616018, upload-time = "2026-12-21T07:28:52.927Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/9c/6cee88c19f7fe4899536b164bd5f3976c69d5be2be4fd6134c49cb984e81/deepagents_code-0.2.29-py3-none-any.whl", hash = "sha256:99a391a44fd6aae6856c0b9bf0a74fc6cf33b47b502ddff1b845f46849a734bb", size = 2617822, upload-time = "2026-12-22T01:14:46.619Z" },
 ]
 
 [[package]]
@@ -1714,7 +1714,7 @@ dev = [
 requires-dist = [
     { name = "dcode-bubblewrap-sandbox", editable = "bubblewrap-sandbox" },
     { name = "dcode-seatbelt-sandbox", editable = "seatbelt-sandbox" },
-    { name = "deepagents-code", specifier = "==0.2.28" },
+    { name = "deepagents-code", specifier = "==0.2.29" },
     { name = "evroc-dcode", editable = "evroc-dcode" },
     { name = "tree-sitter" },
     { name = "tree-sitter-go" },
