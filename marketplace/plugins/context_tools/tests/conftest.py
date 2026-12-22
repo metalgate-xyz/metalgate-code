@@ -14,6 +14,11 @@ import sys
 import types
 from pathlib import Path
 
+# The quarantined legacy suites (tests/legacy/) import tracer-era modules
+# that no longer exist; keep pytest from collecting them. They remain on
+# disk as the ground-truth record for the port (see legacy/README.md).
+collect_ignore_glob = ["legacy/*"]
+
 _TESTS = Path(__file__).resolve().parent  # .../context_tools/tests
 _PLUGIN = _TESTS.parent  # .../context_tools
 _EXT = _PLUGIN / "extension"  # .../context_tools/extension

@@ -19,7 +19,7 @@ import shutil
 import subprocess
 from typing import Any
 
-from .lsp_base import LspBaseClient, server_log_path
+from lsp_base import LspBaseClient, server_log_path
 
 logger = logging.getLogger("metalgate_code")
 

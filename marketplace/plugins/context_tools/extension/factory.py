@@ -1,124 +1,161 @@
-"""dcode extension factory for the contextual symbol search tools.
+"""dcode extension factory for the code context REPL.
 
-Wires the language-specific tracer into the dcode extension registrar and
-exposes the six code-navigation tools to the model.
+Registers one tool, ``code_context_repl(code)``, exposing tree-sitter
+and the language servers (ty, gopls) as-is. See the package docstring
+for the security model: cells run at exactly the trust level of the
+``execute`` tool — in-process when no sandbox is configured, and
+through the session's own sandbox backend (same fence, same scrubbed
+environment) when one is.
 
-Runs entirely host-side: the language servers (``ty`` for Python,
-``gopls`` for Go) are launched as local subprocesses against the project
-root (``api.cwd``), and file access is direct on the host filesystem.
-No sandbox backend is constructed or required.
-
-The async ``extension()`` factory runs on the event loop, so blocking
-work (``mkdir``, SQLite open) is offloaded to a thread via
-``asyncio.to_thread`` to avoid tripping dcode's blocking-call detector.
+Unlike the old seven wrapped tools, nothing here is language-specific:
+the tool surface is identical for every language in the registry
+(:mod:`ts_registry`), and the model does the result interpretation the
+per-language tracers used to hardcode.
 """
 
 from __future__ import annotations
 
 import asyncio
-import sys
+import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
-
-from .cache import CodeCache
-from .go_tracer import GoTracer
-from .python_tracer import PythonTracer
-from .tools import make_tools
-from .tracer_base import Tracer
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from deepagents_code.extensions import ExtensionAPI
 
-_Language = Literal["go", "python"]
-"""Languages with a tracer; detection returning None means "unsupported"."""
+#: Result cap, matching runner._TRUNCATE_CHARS, applied on both paths —
+#: sandboxed cells return combined execute output which can exceed it.
+_MAX_RESULT_CHARS = 30_000
+
+_SANDBOX_TYPE_VAR = "DEEPAGENTS_CODE_SERVER_SANDBOX_TYPE"
 
 
-def _venv_bin() -> str | None:
-    """Return the bin directory of the running interpreter's venv, or None.
+def _truncate(text: str) -> str:
+    if len(text) <= _MAX_RESULT_CHARS:
+        return text
+    half = _MAX_RESULT_CHARS // 2
+    return (
+        text[:half]
+        + "\n… [truncated; re-run with a narrower cell or print only the "
+        + "fields you need] …\n"
+        + text[-half:]
+    )
 
-    uv-created venvs are not auto-activated, so ``ty`` is not on ``PATH``
-    even though it lives next to ``sys.executable``.  The Python tracer
-    uses this to locate the venv's ``ty`` binary directly.
+
+def _package_dir() -> Path:
+    """Directory holding the bundle files (this module's package)."""
+    return Path(__file__).resolve().parent
+
+
+class _LocalRunner:
+    """In-process cell runner for unsandboxed sessions.
+
+    Holds one persistent ContextSession: LSP clients stay alive across
+    calls and the cell variable namespace persists. Unfenced — the same
+    trust level as the ``execute`` tool on a local-shell launch, which
+    is the only configuration this class is used in.
     """
-    exe = Path(sys.executable)
-    if exe.parent.name in ("bin", "Scripts"):
-        return str(exe.parent)
-    return None
+
+    def __init__(self, cwd: str) -> None:
+        import runner as runner_mod
+
+        self._runner = runner_mod
+        self._session = runner_mod.make_session(cwd)
+        self._session._namespace = {}  # persistent cross-cell namespace
+
+    def run_cell(self, code: str) -> str:
+        return self._runner.run_cell(self._session, code)
+
+    def stop(self) -> None:
+        self._session.stop()
 
 
-def _detect_language(root: str) -> _Language | None:
-    """Detect the dominant language of the project, or None if unknown.
+class _SandboxedRunner:
+    """Per-cell fenced runner for sandboxed sessions.
 
-    None means unsupported: callers register no tools rather than
-    binding the wrong language's engine to the project.
+    Reconnects once (lazily) to the session's sandbox and uploads the
+    bundle per call; every cell executes through ``backend.execute()``,
+    i.e. inside the same fence as the ``execute`` tool. No persistent
+    process and no cross-cell namespace — accepted cost of the fence
+    (a single cell can batch many LSP queries).
     """
-    root_path = Path(root)
-    if (root_path / "go.mod").exists():
-        return "go"
-    for marker in ("pyproject.toml", "setup.py", "requirements.txt"):
-        if (root_path / marker).exists():
-            return "python"
-    if next(root_path.glob("*.py"), None) is not None:
-        return "python"
-    return None
 
+    def __init__(self, cwd: str) -> None:
+        self._cwd = cwd
+        self._backend = None
 
-def _create_tracer(
-    root: str,
-    cache: CodeCache,
-    language: _Language,
-) -> Tracer:
-    """Create the tracer for a known *language*; detection is the
-    caller's job (`_detect_language`).
-    """
-    if language == "go":
-        return GoTracer(root=root, cache=cache)
-    return PythonTracer(root=root, cache=cache, venv_bin=_venv_bin())
+    def run_cell(self, code: str) -> str:
+        import sandbox_dispatch
 
+        if self._backend is None:
+            # Raises on any reconnect failure — never downgrades to
+            # unfenced execution for a sandboxed session.
+            backend = sandbox_dispatch.active_sandbox()
+            if backend is None:
+                raise RuntimeError(
+                    "this session is configured with a sandbox but the "
+                    "sandbox backend could not be reconnected; refusing to "
+                    "run the cell unfenced"
+                )
+            self._backend = backend
+        return sandbox_dispatch.run_cell_sandboxed(
+            self._backend,
+            code,
+            package_dir=_package_dir(),
+            session_root=self._cwd,
+        )
 
-def get_code_tools(
-    cwd: str,
-    cache_path: str | None = None,
-    language: _Language | None = None,
-) -> list:
-    """Build and return the code-navigation tool functions.
-
-    Detects the language when not given and returns an empty list for a
-    project it cannot classify. Used by the extension factory and by
-    tests.
-    """
-    if language is None:
-        language = _detect_language(cwd)
-        if language is None:
-            return []
-
-    if cache_path is None:
-        cache_path = str(Path(cwd) / ".metalgate" / "context_cache.db")
-
-    Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
-    cache = CodeCache(cache_path)
-    tracer = _create_tracer(root=cwd, cache=cache, language=language)
-    return make_tools(tracer)
+    def stop(self) -> None:
+        # The sandbox is owned by the dcode session, not this plugin: it
+        # stays alive for `execute` regardless. Nothing to release.
+        return
 
 
 async def extension(api: ExtensionAPI) -> None:
-    """Register the code-navigation tools for this session.
+    """Register ``code_context_repl`` for this session."""
+    cwd = str(api.cwd)
+    sandbox_type = os.environ.get(_SANDBOX_TYPE_VAR)
 
-    Registers nothing when the project language is neither Go nor Python.
-    """
-    language = await asyncio.to_thread(_detect_language, str(api.cwd))
-    if language is None:
-        return
+    if sandbox_type and sandbox_type not in ("", "none"):
+        executor = _SandboxedRunner(cwd)
+    else:
+        # Session construction only does venv discovery, but keep the
+        # event loop clean the way the old factory did for its setup.
+        executor = await asyncio.to_thread(_LocalRunner, cwd)
 
-    cache_path = str(Path(api.cwd) / ".metalgate" / "context_cache.db")
-    # mkdir + SQLite open are blocking; offload them off the event loop.
-    await asyncio.to_thread(
-        lambda: Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
-    )
-    cache = await asyncio.to_thread(CodeCache, cache_path)
-    tracer = await asyncio.to_thread(_create_tracer, str(api.cwd), cache, language)
+    def code_context_repl(code: str) -> str:
+        """Run a Python cell with code-context helpers (tree-sitter + LSP).
 
-    for tool in make_tools(tracer):
-        api.register_tool(tool)
+        One object is pre-bound:
 
-    api.on_shutdown(tracer.stop)
+          s — code context session:
+              s.parse(file)        tree-sitter tree (0-based points)
+              s.dump(node)         generic node → dict rendering
+              s.open(file)         read + idempotent server did_open
+              s.lsp(file_or_lang)  raw LSP client (0-based positions)
+              s.read(file)         file text
+              s.set_root(path)     retarget language servers
+              s.info()             full docs and recipes
+
+        Start with ``print(s.info())``. Typical pattern: parse to find
+        the definition line, open the file, then one LSP call
+        (definition / references / hover / workspace_symbol) per fact
+        you need; batch several queries into a single cell.
+
+        Variables persist across calls when cells run in-process
+        (unsandboxed sessions); under a sandbox each cell is isolated,
+        so batch related queries into one cell.
+
+        Returns captured stdout plus the last expression's repr. Errors
+        surface as traceback text in the result, not as tool failures.
+        """
+        try:
+            return _truncate(executor.run_cell(code))
+        except Exception:  # noqa: BLE001 - tool errors surface in-band
+            import traceback
+
+            tb = traceback.format_exc(limit=6)
+            return f"ERROR (runner):\n{tb}"
+
+    api.register_tool(code_context_repl)
+    api.on_shutdown(executor.stop)

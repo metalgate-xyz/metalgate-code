@@ -10,7 +10,7 @@
     {
       "name": "context_tools",
       "source": "./plugins/context_tools",
-      "description": "Real-time contextual symbol search for Go and Python: goto_definition, get_file_outline, get_source, get_callers, get_callees, find_symbol. Backed by ty (Python) and gopls (Go) language servers and tree-sitter.",
+      "description": "code_context_repl: a Python REPL exposing tree-sitter and the ty (Python) / gopls (Go) language servers as-is — raw parse/dump/LSP with no per-language wrapping. Same security level as the execute tool: sandboxed execution when the session has a sandbox.",
       "author": "metalgate"
     },
     {

@@ -1,8 +1,8 @@
 {
   "name": "context_tools",
-  "version": "0.1.6",
+  "version": "0.3.0",
   "displayName": "Context Tools",
-  "description": "Real-time contextual symbol search for Go and Python: goto_definition, get_file_outline, get_source, get_callers, get_callees, find_symbol, set_language_server_root. Backed by ty (Python) and gopls (Go) language servers and tree-sitter.",
+  "description": "code_context_repl: a Python REPL exposing tree-sitter and the ty/gopls language servers as-is. Runs at the same security level as the execute tool: in-process when no sandbox is configured, and inside the session's own sandbox (same fence, same scrubbed environment) when one is.",
   "extensions": {
     "com.langchain.deepagents.code": {
       "pythonExtensions": "./extension/__init__.py"
