@@ -1,6 +1,6 @@
 """LSP client for ``ty server`` running on the host.
 
-Manages a persistent ``ty server`` subprocess via :mod:`subprocess`,
+Manages the ``ty server`` subprocess via :mod:`subprocess`,
 communicating using the Language Server Protocol (JSON-RPC over stdio with
 ``Content-Length`` framing).
 
@@ -28,7 +28,7 @@ _TY_INSTALL_TIMEOUT_SEC = 120
 
 
 class TyLspClient(LspBaseClient):
-    """Persistent LSP client for ``ty server`` on the host.
+    """LSP client for ``ty server`` on the host.
 
     The server process is started lazily on first request and kept alive
     for the lifetime of the client.  All LSP requests are serialised through

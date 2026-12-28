@@ -1,12 +1,10 @@
-"""Ported from legacy TestGotoDefinitionInClosure — the gin recovery.go bug.
+"""Definition queries for calls inside function literals.
 
-The old suite's most valuable regression: goto_definition returned empty
-for method calls inside function literals (returned/assigned/passed, but
-not immediately invoked). In the old architecture the column computation
-lived in the tool and the bug lived in tree-sitter column targeting; in
-the raw surface the model computes the column from the file text, and the
-regression to guard is: does a query issued at a call site inside a
-closure resolve at all, to controller.go's Publish method?
+Method calls inside closures that are returned, assigned, or passed as
+arguments (but not immediately invoked) are the hard case: the call
+site sits inside a nested function body, and a failure there is silent.
+A query issued at a call site inside a closure must resolve, to
+controller.go's Publish method.
 
 The model-driven version (model must find the columns itself) lives in
 test_e2e_model.py; this file pins the raw query mechanics.
@@ -38,7 +36,6 @@ def session(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("go_closure")
     shutil.copytree(MONOREPO_SRC, tmp / "monorepo")
     s = runner.make_session(str(tmp / "monorepo"))
-    s._namespace = {}
     yield s
     s.stop()
 
@@ -64,31 +61,30 @@ d = s.lsp("private/service/api/closure.go").definition(uri, li, col)
     return _run(session, code)
 
 
-class TestClosureResolution:
-    def test_returned_closure(self, session):
-        result = _resolve_publish_in(session, "returned")
-        assert "controller.go" in result, result
+def test_returned_closure(session):
+    result = _resolve_publish_in(session, "returned")
+    assert "controller.go" in result, result
 
-    def test_assigned_closure(self, session):
-        result = _resolve_publish_in(session, "assigned")
-        assert "controller.go" in result, result
+def test_assigned_closure(session):
+    result = _resolve_publish_in(session, "assigned")
+    assert "controller.go" in result, result
 
-    def test_passed_closure(self, session):
-        result = _resolve_publish_in(session, "passed")
-        assert "controller.go" in result, result
+def test_passed_closure(session):
+    result = _resolve_publish_in(session, "passed")
+    assert "controller.go" in result, result
 
-    def test_immediate_invoke_closure(self, session):
-        result = _resolve_publish_in(session, "immediate")
-        assert "controller.go" in result, result
+def test_immediate_invoke_closure(session):
+    result = _resolve_publish_in(session, "immediate")
+    assert "controller.go" in result, result
 
-    def test_direct_call_control(self, session):
-        result = _resolve_publish_in(session, "direct")
-        assert "controller.go" in result, result
+def test_direct_call_control(session):
+    result = _resolve_publish_in(session, "direct")
+    assert "controller.go" in result, result
 
-    def test_all_patterns_resolve_to_same_target(self, session):
-        result = _run(
-            session,
-            '''
+def test_all_patterns_resolve_to_same_target(session):
+    result = _run(
+        session,
+        '''
 targets = set()
 text = s.open("private/service/api/closure.go")
 uri = "file://" + s.root + "/private/service/api/closure.go"
@@ -100,18 +96,24 @@ for i, l in enumerate(lines):
             targets.add((d[0]["uri"].split("/")[-1], d[0]["range"]["start"]["line"]))
 len(targets)
 ''',
-        )
-        # Every closure pattern resolves to exactly the one method def.
-        assert result.strip().endswith("1"), result
+    )
+    # Every closure pattern resolves to exactly the one method def.
+    assert result.strip().endswith("1"), result
 
 
-class TestPublishIsTheMethodNotAField:
-    def test_target_line_is_the_method_def(self, session):
-        result = _run(
-            session,
-            '''
+
+def test_target_line_is_the_method_def(session):
+    result = _run(
+        session,
+        '''
+text = s.open("private/service/api/closure.go")
+uri = "file://" + s.root + "/private/service/api/closure.go"
+lines = text.splitlines()
+li = next(i for i, l in enumerate(lines) if "c.Publish(" in l)
+col = lines[li].index("Publish")
+d = s.lsp("private/service/api/closure.go").definition(uri, li, col)
 tgt = s.read("private/service/api/controller.go").splitlines()[d[0]["range"]["start"]["line"]]
 tgt.strip().startswith("func (c *Controller) Publish")
 ''',
-        )
-        assert result.endswith("True"), result
+    )
+    assert result.endswith("True"), result

@@ -1,10 +1,9 @@
-"""Ported from legacy test_go_context.py::TestGetCallees / TestGetCallers.
+"""Callee/caller recipes against the committed simple sample.
 
-The old get_callees tool walked ``call_expression`` nodes with
-tree-sitter and resolved each via textDocument/definition; the old
-get_callers used LSP references. In the raw surface both are recipes
-the model runs (see s.info()), so these tests pin the recipe against
-the committed simple sample:
+A call-position walk over ``call_expression`` nodes with tree-sitter,
+each site resolved via textDocument/definition, and LSP references
+from a definition site. The recipes are documented in s.info(); these
+tests pin them against the sample:
 
 - Process (orders.go:24 0-based) calls ValidateAddress (validation.go)
   and FormatCurrency (utils.go) — each call site must resolve to the
@@ -12,14 +11,12 @@ the committed simple sample:
 - FormatCurrency (utils.go) calls only stdlib (fmt.Sprintf), so its
   call walk finds calls but none resolve inside the sample root —
   provided each query is issued at the *member* column (the part
-  after the dot), the arithmetic the old tool did internally.
+  after the dot), not the selector start.
 - The references query on ValidateAddress's definition returns the
   orders.go call site (0-based line 25) and excludes the definition
   line by default.
 
-The old suite's result-shape checks (required dict keys, ``kind``
-classification) tested the deleted orchestration; the walk + resolve
-facts below replace them.
+The walk + resolve facts below are the contract.
 """
 
 from __future__ import annotations
@@ -39,6 +36,9 @@ SAMPLE_SRC = Path(__file__).parent / "sample" / "go" / "simple"
 requires_gopls = pytest.mark.skipif(
     shutil.which("gopls") is None, reason="gopls not installed"
 )
+requires_go_mod = pytest.mark.skipif(
+    not (SAMPLE_SRC / "go.sum").exists(), reason="sample deps not downloaded"
+)
 
 
 @pytest.fixture(scope="module")
@@ -50,7 +50,6 @@ def session(tmp_path_factory):
         if name.suffix in (".go", ".mod", ".sum"):
             shutil.copy(name, tmp / name.name)
     s = runner.make_session(str(tmp))
-    s._namespace = {}
     yield s
     s.stop()
 
@@ -69,7 +68,7 @@ def _member_col(fn_node):
     """0-based (line, col) of the function part's LAST identifier — the
     member of a selector (pkg.Func, recv.Method), or the plain name.
     Querying at the selector start (the qualifier/dot) resolves to the
-    import or declaration instead of the target (the old suite's bug)."""
+    import or declaration instead of the target."""
     text = fn_node.text.decode()
     member = text.rsplit(".", 1)[-1]
     return (fn_node.start_point[0], fn_node.start_point[1] + text.rindex(member))
@@ -116,71 +115,65 @@ _PROCESS_CALLEES = (
 )
 
 
-class TestCalleesViaParse:
-    """The callees recipe on Process: walk call sites, resolve each."""
+# The callees recipe on Process: walk call sites, resolve each.
+@requires_gopls
+def test_process_calls_validate_and_format(session):
+    result = _run(session, _PROCESS_CALLEES)
+    assert "ValidateAddress" in result, result
+    assert "FormatCurrency" in result, result
 
-    @requires_gopls
-    def test_process_calls_validate_and_format(self, session):
-        result = _run(session, _PROCESS_CALLEES)
-        assert "ValidateAddress" in result, result
-        assert "FormatCurrency" in result, result
-
-    @requires_gopls
-    def test_callees_resolve_to_definitions_not_call_sites(self, session):
-        # ValidateAddress must resolve to validation.go — and the
-        # resolved line there must be the `func ValidateAddress` def.
-        result = _run(
-            session,
-            '''
+@requires_gopls
+def test_callees_resolve_to_definitions_not_call_sites(session):
+    # ValidateAddress must resolve to validation.go — and the
+    # resolved line there must be the `func ValidateAddress` def.
+    result = _run(
+        session,
+        _DEF_WALKER
+        + '''
+callees = walk_callees("orders.go", "Process", ("function_declaration", "method_declaration"))
 va = [t for (nm, t) in callees if nm == "ValidateAddress"][0]
-va[0].endswith("validation.go")
+(tgt := s.read("validation.go").splitlines()[va[1]]).strip().startswith("func ValidateAddress")
 ''',
-        )
-        assert result.endswith("True"), result
-        check = _run(
-            session,
-            '''
-tgt = s.read("validation.go").splitlines()[va[1]]
-tgt.strip().startswith("func ValidateAddress")
-''',
-        )
-        assert check.endswith("True"), check
-
-    @requires_gopls
-    @pytest.mark.skipif(
-        not (SAMPLE_SRC / "go.sum").exists(), reason="sample deps not downloaded"
     )
-    def test_format_currency_callee_resolves_to_utils(self, session):
-        result = _run(
-            session,
-            '''
+    assert result.endswith("True"), result
+
+@requires_gopls
+@requires_go_mod
+def test_format_currency_callee_resolves_to_utils(session):
+    result = _run(
+        session,
+        _DEF_WALKER
+        + '''
+callees = walk_callees("orders.go", "Process", ("function_declaration", "method_declaration"))
 fc = [t for (nm, t) in callees if nm == "FormatCurrency"][0]
 fc[0].endswith("utils.go")
 ''',
-        )
-        assert result.endswith("True"), result
+    )
+    assert result.endswith("True"), result
 
-    @requires_gopls
-    def test_callees_cross_file(self, session):
-        # From the Process body in orders.go, at least one resolved
-        # target lives outside orders.go.
-        result = _run(
-            session,
-            '''
+@requires_gopls
+def test_callees_cross_file(session):
+    # From the Process body in orders.go, at least one resolved
+    # target lives outside orders.go.
+    result = _run(
+        session,
+        _DEF_WALKER
+        + '''
+callees = walk_callees("orders.go", "Process", ("function_declaration", "method_declaration"))
 any(t is not None and "orders.go" not in t[0] for (nm, t) in callees)
 ''',
-        )
-        assert result.endswith("True"), result
+    )
+    assert result.endswith("True"), result
 
-    @requires_gopls
-    def test_leaf_function_callees_are_all_stdlib(self, session):
-        # FormatCurrency (utils.go) calls only fmt.Sprintf — a real call
-        # in the tree, resolving to the stdlib, i.e. outside the root
-        # when queried at the member column.
-        result = _run(
-            session,
-            _DEF_WALKER
-            + '''
+@requires_gopls
+def test_leaf_function_callees_are_all_stdlib(session):
+    # FormatCurrency (utils.go) calls only fmt.Sprintf — a real call
+    # in the tree, resolving to the stdlib, i.e. outside the root
+    # when queried at the member column.
+    result = _run(
+        session,
+        _DEF_WALKER
+        + '''
 fc_calls = walk_callees("utils.go", "FormatCurrency", ("function_declaration",))
 (names, all_outside_root) = (
     sorted({nm for (nm, u) in fc_calls}),
@@ -188,19 +181,18 @@ fc_calls = walk_callees("utils.go", "FormatCurrency", ("function_declaration",))
 )
 (names, all_outside_root)
 ''',
-        )
-        assert "Sprintf" in result, result
-        assert "True)" in result, result
+    )
+    assert "Sprintf" in result, result
+    assert "True)" in result, result
 
 
-class TestCallersViaReferences:
-    """The callers recipe on ValidateAddress: references from the definition."""
 
-    @requires_gopls
-    def test_orders_go_is_a_caller_site(self, session):
-        result = _run(
-            session,
-            '''
+# The callers recipe on ValidateAddress: references from the definition.
+@requires_gopls
+def test_orders_go_is_a_caller_site(session):
+    result = _run(
+        session,
+        '''
 text = s.open("validation.go")
 vuri = "file://" + s.root + "/validation.go"
 lines = text.splitlines()
@@ -209,34 +201,46 @@ col = lines[li].index("ValidateAddress")
 refs = s.lsp("validation.go").references(vuri, li, col)
 [(r["uri"].split("/")[-1], r["range"]["start"]["line"]) for r in refs]
 ''',
-        )
-        assert "orders.go" in result, result
-        # The call site in orders.go is 0-based line 25 (1-based 26):
-        #     if !ValidateAddress(o.Address) {
-        site = _run(
-            session,
-            '''
+    )
+    assert "orders.go" in result, result
+    # The call site in orders.go is 0-based line 25 (1-based 26):
+    #     if !ValidateAddress(o.Address) {
+    site = _run(
+        session,
+        '''
+text = s.open("validation.go")
+vuri = "file://" + s.root + "/validation.go"
+lines = text.splitlines()
+li = next(i for i, l in enumerate(lines) if "func ValidateAddress" in l)
+col = lines[li].index("ValidateAddress")
+refs = s.lsp("validation.go").references(vuri, li, col)
 any(r["uri"].endswith("orders.go") and r["range"]["start"]["line"] == 25 for r in refs)
 ''',
-        )
-        assert site.endswith("True"), site
+    )
+    assert site.endswith("True"), site
 
-    @requires_gopls
-    def test_definition_line_is_excluded(self, session):
-        # Default include_declaration=False: the def line never leaks.
-        result = _run(
-            session,
-            '''
+@requires_gopls
+def test_definition_line_is_excluded(session):
+    # Default include_declaration=False: the def line never leaks.
+    result = _run(
+        session,
+        '''
+text = s.open("validation.go")
+vuri = "file://" + s.root + "/validation.go"
+lines = text.splitlines()
+li = next(i for i, l in enumerate(lines) if "func ValidateAddress" in l)
+col = lines[li].index("ValidateAddress")
+refs = s.lsp("validation.go").references(vuri, li, col)
 any(r["uri"].endswith("validation.go") and r["range"]["start"]["line"] == li for r in refs)
 ''',
-        )
-        assert result.endswith("False"), result
+    )
+    assert result.endswith("False"), result
 
-    @requires_gopls
-    def test_unused_func_has_no_references(self, session):
-        result = _run(
-            session,
-            '''
+@requires_gopls
+def test_unused_func_has_no_references(session):
+    result = _run(
+        session,
+        '''
 text = s.open("utils.go")
 uuri = "file://" + s.root + "/utils.go"
 lines = text.splitlines()
@@ -244,5 +248,5 @@ li = next(i for i, l in enumerate(lines) if "func NoDocFunc" in l)
 refs = s.lsp("utils.go").references(uuri, li, lines[li].index("NoDocFunc"))
 len(refs)
 ''',
-        )
-        assert result.strip().endswith("0"), result
+    )
+    assert result.strip().endswith("0"), result

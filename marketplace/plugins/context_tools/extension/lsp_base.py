@@ -97,7 +97,7 @@ class _BackgroundLoop:
 class LspBaseClient:
     """Transport-agnostic LSP client base.
 
-    Manages a persistent LSP server subprocess, communicating using the
+    Manages the LSP server subprocess, communicating using the
     Language Server Protocol (JSON-RPC over stdio with
     ``Content-Length`` framing).
 
@@ -186,9 +186,9 @@ class LspBaseClient:
         except BaseException:
             # The process was spawned by _start_server() above.  If the
             # handshake fails (timeout, server error), tear it down so the
-            # failed boot leaves no orphaned server process — the caller
-            # (tracer._get_lsp) drops the client and retries with a fresh
-            # one on the next request.  Re-raise so the caller sees the
+            # failed boot leaves no orphaned server process — the
+            # caller drops the client and retries with a fresh one on
+            # the next request.  Re-raise so the caller sees the
             # original failure.
             await self._stop()
             raise

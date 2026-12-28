@@ -1,8 +1,8 @@
 """Tree-sitter grammar registry and per-language server launchers.
 
-One entry per language. Adding a language is one registry entry, not a
-tracer subclass: the REPL surface (parse, dump, raw LSP) is identical for
-every language, and only the grammar and the server launcher differ.
+One entry per language. Adding a language is one registry entry:
+the REPL surface (parse, dump, raw LSP) is identical for every
+language, and only the grammar and the server launcher differ.
 """
 
 from __future__ import annotations

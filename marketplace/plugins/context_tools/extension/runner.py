@@ -5,17 +5,19 @@ ContextSession). This module defines how a cell runs and how its
 output is captured — nothing about *where* it runs:
 
 - Local mode (no sandbox configured): the host-side tool calls
-  :func:`run_cell` in-process, against a long-lived session that also
-  carries the cross-cell variable namespace.
-- Sandbox mode: this module is part of the flat runner bundle uploaded
-  into the sandbox; the sandboxed entry point calls the same
-  :func:`run_cell` with a fresh session per cell (no persistence —
-  the accepted cost of running inside the fence).
+  :func:`run_cell` in-process, against a fresh session per cell.
+- Sandbox mode: the same modules and the cell source are carried into
+  the sandbox inside the ``execute()`` command line, exec'd in memory, and
+  the sandbox bootstrap calls :func:`run_cell` with a fresh session.
 
-Works like a notebook: statements execute with stdout captured; if the
-last statement is an expression its ``repr`` is appended to the result.
+Both modes are stateless: no cell's Python objects are visible to the
+next cell, and no per-cell imports or redefinitions persist past the
+``exec``.
+
+Works like a notebook per cell: statements execute with stdout captured; if
+the last statement is an expression its ``repr`` is appended to the result.
 Uncaught exceptions render as tracebacks in the result text — the tool
-never raises, so the model always sees its error in-band.
+returns them as content, so the agent reads its own error and continues.
 """
 
 from __future__ import annotations
@@ -25,11 +27,6 @@ import io
 import traceback
 from contextlib import redirect_stdout
 from typing import Any
-
-_TRUNCATE_CHARS = 30_000
-"""Result cap. Larger results are truncated with a marker; the model can
-re-run a narrower cell (it has the raw API to do so)."""
-
 
 def _format_value(value: Any) -> str:
     """Render a cell's last-expression value, tolerating hostile __repr__."""
@@ -42,11 +39,10 @@ def _format_value(value: Any) -> str:
 def run_cell(session: Any, code: str, chunk_index: int = 1, chunk_count: int = 1) -> str:
     """Execute *code* with ``s = session`` in a fresh module namespace.
 
-    The session keeps the REPL's *persistent* state (LSP clients,
-    opened documents, and — when ``session._namespace`` is a dict, local
-    mode — the cross-cell variables); the per-cell module namespace is a
-    snapshot of it, so variables survive across cells but helper
-    redefinitions from one cell never poison the next.
+    The session holds the per-cell state (parsers and any LSP clients)
+    for that cell's lifetime. The cell's module namespace starts empty
+    except for ``s``, so variables and helper redefinitions from one
+    call are never visible to the next.
 
     Returns the captured stdout plus the last expression's repr, with a
     running cell index so the model can track multi-cell work. Never
@@ -54,14 +50,8 @@ def run_cell(session: Any, code: str, chunk_index: int = 1, chunk_count: int = 1
     """
     header = f"[cell {chunk_index}/{chunk_count}]"
     stdout = io.StringIO()
-    persistent: dict | None = getattr(session, "_namespace", None)
-    if not isinstance(persistent, dict):
-        persistent = None
 
-    namespace: dict[str, Any] = {"__name__": "__code_context_repl__"}
-    if persistent is not None:
-        namespace.update(persistent)
-    namespace["s"] = session
+    namespace: dict[str, Any] = {"__name__": "__code_context_repl__", "s": session}
 
     try:
         tree = ast.parse(code, mode="exec")
@@ -86,16 +76,6 @@ def run_cell(session: Any, code: str, chunk_index: int = 1, chunk_count: int = 1
                 value = eval(code_obj, namespace)
             has_value = True
 
-        if persistent is not None:
-            persistent.clear()
-            persistent.update(
-                {
-                    k: v
-                    for k, v in namespace.items()
-                    if not k.startswith("__") and k != "s"
-                }
-            )
-
         parts = [header]
         out_text = stdout.getvalue()
         if out_text:
@@ -105,40 +85,22 @@ def run_cell(session: Any, code: str, chunk_index: int = 1, chunk_count: int = 1
         result = "\n".join(parts)
         if not result.strip():
             result = f"{header} (no output)"
-    except BaseException:  # noqa: BLE001 - cell errors surface in-band
+    except BaseException:  # noqa: BLE001 - cell errors surface as result text
         result = "\n".join(
             part
             for part in (header, stdout.getvalue().rstrip("\n"), traceback.format_exc(limit=8))
             if part
         )
-        # Keep partial user state even after an error: the definitions
-        # that ran before the failure are often what the next cell needs.
-        if persistent is not None:
-            persistent.update(
-                {
-                    k: v
-                    for k, v in namespace.items()
-                    if not k.startswith("__") and k != "s"
-                }
-            )
         if not result.strip():
             result = f"{header} (no output)"
 
-    if len(result) > _TRUNCATE_CHARS:
-        half = _TRUNCATE_CHARS // 2
-        result = (
-            result[:half]
-            + "\n… [truncated; re-run with a narrower cell or print only "
-            + "the fields you need] …\n"
-            + result[-half:]
-        )
     return result
 
 
 def make_session(cwd: str) -> Any:
     """Build a ContextSession with the venv resolution wired in.
 
-    Factored here so the in-process tool and the sandboxed entry point
+    Factored here so the in-process tool and the sandbox bootstrap
     construct the session identically, differing only in process
     ownership. ``ty`` is located through the venv bin dir because
     uv-created venvs are not auto-activated (ty is not on PATH even

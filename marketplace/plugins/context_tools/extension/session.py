@@ -3,9 +3,9 @@
 Design rule: nothing on this class interprets results for the model. It
 resolves language by file suffix, parses with the registered grammar,
 opens documents idempotently (LSP servers error on double did_open), and
-hands the raw LSP client over. Filtering stdlib, parsing hover text,
-deduplicating stubs — the jobs the old tracers hardcoded — are the
-model's, done by *reading* the raw results.
+hands the raw LSP client over. Filtering stdlib, parsing hover
+text, deduplicating stubs — the model's call, done by *reading* the
+raw results.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from ts_registry import LANGUAGES, spec_for_file, spec_for_language
 
 
 class ContextSession:
-    """Persistent helper for REPL cells. One instance per session.
+    """Helper for REPL cells. One fresh instance per cell.
 
     Attributes:
         root: Language-server root (the session's cwd by default).
@@ -54,7 +54,12 @@ class ContextSession:
     # -- lifecycle ---------------------------------------------------------
 
     def stop(self) -> None:
-        """Shut down every started language server. Safe to call twice."""
+        """Shut down every started language server. Safe to call twice.
+
+        Clears all per-server bookkeeping (opened documents, grammar
+        cache, client registry) so the next request rebuilds from
+        scratch against a fresh server.
+        """
         with self._lsp_lock:
             for client in self._lsp_clients.values():
                 try:
@@ -62,6 +67,7 @@ class ContextSession:
                 except Exception:  # noqa: BLE001, S110 - teardown best-effort
                     pass
             self._lsp_clients.clear()
+            self._open_docs.clear()
         with self._parser_lock:
             self._parsers.clear()
 
@@ -89,9 +95,8 @@ class ContextSession:
                 f"set_root: absolute path required, got {new_root!r}"
             )
         previous = self.root
-        if new_root == previous:
-            # Still reboot: re-setting the root is the refresh mechanism.
-            self.stop()
+        # Even when re-setting to the same root: the reboot is the
+        # refresh mechanism (forces gopls to re-read an edited go.work).
         self.stop()
         self.root = new_root
         return {"root": self.root, "previous": previous}
@@ -153,9 +158,12 @@ class ContextSession:
         (truncated), 0-based ``start_point``/``end_point``, and
         ``children`` (recursive, up to *max_depth*; one node's worth of
         ``…`` marks truncation). Works for every grammar in the registry.
+        A tree-sitter ``Tree`` (what ``s.parse`` returns) renders its
+        root node.
         """
         if node is None:
             return None
+        node = getattr(node, "root_node", node)
 
         def render(n, depth: int):
             text = n.text.decode("utf-8", errors="replace") if n.text else ""
@@ -245,10 +253,6 @@ class ContextSession:
         """Concise docs for everything on ``s``, plus common recipes."""
         return _INFO
 
-    def vars(self) -> dict:
-        """The persistent REPL namespace (cell-defined variables)."""
-        return self._namespace
-
     def _resolve(self, file: str) -> str:
         """Absolute, lexically-normalized path. Relative anchors to root.
 
@@ -259,9 +263,6 @@ class ContextSession:
         import os
 
         return os.path.normpath(os.path.join(self.root, file))
-
-    # Wired by the REPL runner; present so ``s.vars()`` works everywhere.
-    _namespace: dict
 
 
 #: help() text reachable via ``s.info()``. Written for the model in the
@@ -302,9 +303,9 @@ LIFECYCLE
                               gopls to re-read an edited go.work.
   s.info() → this text
 
-RECIPES (do these in ONE cell — the server outlives the cell, but batching
-  saves round-trips; cells persist variables, so keep intermediate
-  results in named variables instead of re-deriving them)
+RECIPES (do these in ONE cell — every cell is isolated, so variables
+  and LSP state do not carry into the next one; batch related queries
+  and keep intermediate results in named variables within the cell)
 
   Caller sites of a symbol:
     text = s.open("orders.py")          # did_open EVERY file you query

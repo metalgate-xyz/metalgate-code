@@ -1,7 +1,4 @@
-"""Ported from legacy test_go_context_monorepo.py — get_callees ground truth.
-
-Two callee facts the old suite pinned through the deleted get_callees
-tool, now pinned through the walk + resolve recipe (s.info()):
+"""Monorepo callee facts, via the walk + resolve recipe (s.info()).
 
 - Publish (controller.go, package api) calls shared.ToContext, whose
   definition lives in context.go (package shared) — a callee that
@@ -42,7 +39,6 @@ def session(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("go_mono_callees")
     shutil.copytree(MONOREPO_SRC, tmp / "monorepo")
     s = runner.make_session(str(tmp / "monorepo"))
-    s._namespace = {}
     yield s
     s.stop()
 
@@ -54,7 +50,7 @@ def _run(session, code: str) -> str:
 _WALKER = '''
 def _member_col(fn_node):
     """0-based (line, col) of the function part's LAST identifier — the
-    member of a selector, not the qualifier/dot (the old column bug)."""
+    member of a selector, not the qualifier/dot."""
     text = fn_node.text.decode()
     member = text.rsplit(".", 1)[-1]
     return (fn_node.start_point[0], fn_node.start_point[1] + text.rindex(member))
@@ -98,84 +94,93 @@ _CONTROLLER = "private/service/api/controller.go"
 _MIDDLEWARE = "private/service/api/middleware.go"
 
 
-class TestCrossPackageCallee:
-    """Publish -> shared.ToContext resolves into the shared package."""
-
-    @requires_gopls
-    def test_publish_calls_shared_to_context(self, session):
-        result = _run(
-            session,
-            _WALKER
-            + f'''
+# Publish -> shared.ToContext resolves into the shared package.
+@requires_gopls
+def test_publish_calls_shared_to_context(session):
+    result = _run(
+        session,
+        _WALKER
+        + f'''
 callees = walk_callees({_CONTROLLER!r}, "Publish", ("function_declaration", "method_declaration"))
 [(nm, (t[0].split("/")[-1], t[1]) if t else None) for (nm, t) in callees]
 ''',
-        )
-        assert "ToContext" in result, result
+    )
+    assert "ToContext" in result, result
 
-    @requires_gopls
-    def test_to_context_resolves_to_context_go(self, session):
-        # The definition, not controller.go's import line, and the line
-        # inside context.go is the `func ToContext` def.
-        result = _run(
-            session,
-            '''
+@requires_gopls
+def test_to_context_resolves_to_context_go(session):
+    # The definition, not controller.go's import line, and the line
+    # inside context.go is the `func ToContext` def.
+    result = _run(
+        session,
+        _WALKER
+        + f'''
+callees = walk_callees({_CONTROLLER!r}, "Publish", ("function_declaration", "method_declaration"))
 tc = [t for (nm, t) in callees if nm.endswith("ToContext")][0]
 (tc[0].endswith("context.go"), tc[1])
 ''',
-        )
-        assert result.strip().endswith("(True, 5)"), result
-        check = _run(
-            session,
-            '''
+    )
+    assert result.strip().endswith("(True, 5)"), result
+    check = _run(
+        session,
+        _WALKER
+        + f'''
+callees = walk_callees({_CONTROLLER!r}, "Publish", ("function_declaration", "method_declaration"))
+tc = [t for (nm, t) in callees if nm.endswith("ToContext")][0]
 tgt = s.read("private/service/internal/shared/context.go").splitlines()[tc[1]]
 tgt.strip().startswith("func ToContext")
 ''',
-        )
-        assert check.endswith("True"), check
+    )
+    assert check.endswith("True"), check
 
-    @requires_gopls
-    def test_not_the_import_line(self, session):
-        result = _run(
-            session,
-            '''
+@requires_gopls
+def test_not_the_import_line(session):
+    result = _run(
+        session,
+        _WALKER
+        + f'''
+callees = walk_callees({_CONTROLLER!r}, "Publish", ("function_declaration", "method_declaration"))
 tc = [t for (nm, t) in callees if nm.endswith("ToContext")][0]
 not (tc[0].endswith("controller.go") and tc[1] == 3)
 ''',
-        )
-        assert result.endswith("True"), result
+    )
+    assert result.endswith("True"), result
 
 
-class TestSamePackageCallee:
-    """Middleware -> c.Publish resolves to the sibling file in-package."""
 
-    @requires_gopls
-    def test_middleware_calls_publish(self, session):
-        result = _run(
-            session,
-            _WALKER
-            + f'''
+# Middleware -> c.Publish resolves to the sibling file in-package.
+@requires_gopls
+def test_middleware_calls_publish(session):
+    result = _run(
+        session,
+        _WALKER
+        + f'''
 mw_callees = walk_callees({_MIDDLEWARE!r}, "Middleware", ("function_declaration",))
 [(nm, (t[0].split("/")[-1], t[1]) if t else None) for (nm, t) in mw_callees]
 ''',
-        )
-        assert "Publish" in result, result
+    )
+    assert "Publish" in result, result
 
-    @requires_gopls
-    def test_publish_resolves_to_controller_go(self, session):
-        result = _run(
-            session,
-            '''
+@requires_gopls
+def test_publish_resolves_to_controller_go(session):
+    result = _run(
+        session,
+        _WALKER
+        + f'''
+mw_callees = walk_callees({_MIDDLEWARE!r}, "Middleware", ("function_declaration",))
 pub = [t for (nm, t) in mw_callees if nm.endswith("Publish")][0]
 pub[0].endswith("controller.go") and pub[1] == 15
 ''',
-        )
-        assert result.endswith("True"), result
-        check = _run(
-            session,
-            '''
+    )
+    assert result.endswith("True"), result
+    check = _run(
+        session,
+        _WALKER
+        + f'''
+mw_callees = walk_callees({_MIDDLEWARE!r}, "Middleware", ("function_declaration",))
+pub = [t for (nm, t) in mw_callees if nm.endswith("Publish")][0]
 tgt = s.read("private/service/api/controller.go").splitlines()[pub[1]]
 tgt.strip().startswith("func (c *Controller) Publish")
 ''',
-        )
-        assert check.endswith("True"), check
+    )
+    assert check.endswith("True"), check

@@ -2,36 +2,30 @@
 
 Two modes, chosen by the dcode session's own configuration:
 
-- **No sandbox** — the dcode process itself runs unfenced on the host
+- **No sandbox** — the dcode process itself runs without a sandbox on the host
   (its `execute` tool is a local shell). Cells run in-process here,
-  equally unfenced: identical security level to `execute`.
+  equally unsandboxed: identical security level to `execute`.
 - **Sandbox active** — dcode passed the sandbox provider name and id to
   the server process via environment variables (the same signal the
   sandbox-awareness plugins read). We reconnect to *that* sandbox through
   the public registry/factory API by id and run each cell through its
-  `execute()`: the same fence (seatbelt profile / bwrap namespaces /
-  provider VM), the same scrubbed environment, the same per-command
-  process lifetime as the built-in `execute` tool. There is no unfenced
-  fallback in this mode.
+  `execute()`: the same sandbox, the same scrubbed environment, the same
+  per-command process lifetime as the built-in `execute` tool. There is
+  no unsandboxed fallback in this mode.
 
-The runner bundle (this package, minus the host-side factory) is
-uploaded into the sandbox through the sandbox backend's own
-`upload_files` API — the documented way to move files into a sandbox —
-and cells run as `python runner.py <cell-file>` inside the fence, with
-the cell source itself uploaded the same way. Output returns as the
-command's combined stdout/stderr, so the model sees LSP/tree-sitter
-results that were produced *inside* the boundary.
-
-Session persistence is intentionally absent in sandbox mode: each cell
-is a fresh process. Substituting a persistent daemon would require
-keeping a process alive across backend calls, which the local sandbox
-backends do not offer — accepted cost per the design decision; a single
-cell can batch many LSP queries, and tree-sitter-only cells pay nothing.
+The runner modules and the cell source are carried into the sandbox in the
+command line itself. No files are written for the REPL machinery, and no
+interpreter or cell file is uploaded: the bootstrap decodes both from
+argv and execs them in memory. Output returns as the command's combined
+stdout/stderr.
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import os
+import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -42,28 +36,60 @@ if TYPE_CHECKING:
 #: Mirrors deepagents_code._env_vars.SERVER_ENV_PREFIX + these suffixes.
 _SANDBOX_TYPE_VAR = "DEEPAGENTS_CODE_SERVER_SANDBOX_TYPE"
 _SANDBOX_ID_VAR = "DEEPAGENTS_CODE_SERVER_SANDBOX_ID"
-
-_BUNDLE_FILES = (
-    "__init__.py",
-    "ts_registry.py",
-    "session.py",
-    "runner.py",
-    "cell_runner_main.py",
-    "lsp_base.py",
-    "ty_lsp_client.py",
-    "gopls_lsp_client.py",
+_RUNNER_MODULES = (
+    "ts_registry",
+    "lsp_base",
+    "ty_lsp_client",
+    "gopls_lsp_client",
+    "session",
+    "runner",
 )
-"""Files uploaded into the sandbox as the runner bundle. The bundle is a
-flat directory, and the modules import each other by plain sibling name
-(``import session``), which works because cell_runner_main.py puts its
-own directory on sys.path — the in-tree package gets the same layout by
-loading these modules as top-level names at import time."""
+"""Runner modules exec'd inside the sandbox, in dependency order."""
 
-_REMOTE_BASE = ".metalgate/code_repl"
-"""Where the bundle and cell files land inside the sandbox. The project
-directory is writable inside every dcode sandbox (it is the fence's
-designed write surface), so this works under seatbelt, bwrap, and the
-remote providers alike."""
+_BOOTSTRAP = """
+import base64
+import json
+import sys
+import types
+
+payload = json.loads(base64.b64decode(sys.argv[2]).decode())
+
+
+def _load(name):
+    if name in sys.modules:
+        return sys.modules[name]
+    module = types.ModuleType(name)
+    sys.modules[name] = module
+    module.__name__ = name
+    module.__package__ = ""
+    module.__file__ = f"<memory_repl:{name}.py>"
+    exec(compile(payload[name], module.__file__, "exec"), module.__dict__)
+    return module
+
+
+for _name in sys.argv[3].split(","):
+    _load(_name)
+
+runner = sys.modules["runner"]
+session = runner.make_session(sys.argv[1])
+try:
+    cell = base64.b64decode(sys.argv[4]).decode()
+    print(runner.run_cell(session, cell))
+finally:
+    session.stop()
+"""
+
+
+def _runner_payload(package_dir: Path) -> bytes:
+    """Read the runner modules and encode them for the command line."""
+    modules = {}
+    for name in _RUNNER_MODULES:
+        path = package_dir / f"{name}.py"
+        if not path.is_file():
+            msg = f"runner module missing from plugin package: {path}"
+            raise RuntimeError(msg)
+        modules[name] = path.read_text(encoding="utf-8")
+    return base64.b64encode(json.dumps(modules).encode())
 
 
 def active_sandbox() -> SandboxBackendProtocol | None:
@@ -80,7 +106,7 @@ def active_sandbox() -> SandboxBackendProtocol | None:
 
     Any failure here is fatal for the cell (raised upward), never
     silently downgraded to local: a sandbox session must not end up
-    executing model code unfenced.
+    executing model code without the sandbox.
     """
     sandbox_type = os.environ.get(_SANDBOX_TYPE_VAR)
     if not sandbox_type or sandbox_type in ("", "none"):
@@ -114,38 +140,42 @@ def run_cell_sandboxed(
 ) -> str:
     """Run one cell inside the sandbox and return its output.
 
-    Uploads the runner bundle (small; idempotent re-upload is cheaper
-    than tracking what changed) and the cell source, then executes
-    ``python cell_runner_main.py <root>`` through the backend's
-    ``execute``. Output is the command's combined stdout/stderr with a
-    trailing exit-code marker on failure; the caller surfaces it as-is.
+    The runner modules and the cell source are carried in the command
+    line; the sandboxed bootstrap execs them in memory. Nothing is
+    written into the project or uploaded as a separate file.
+
+    Output is the command's combined stdout/stderr with a trailing
+    exit-code marker on failure; the caller surfaces it as-is.
     """
     package_dir = Path(package_dir)
-    uploads = [
-        (f"{_REMOTE_BASE}/{name}", (package_dir / name).read_bytes())
-        for name in _BUNDLE_FILES
-    ]
-    cell_remote = f"{_REMOTE_BASE}/cell.py"
-    uploads.append((cell_remote, code.encode("utf-8")))
-    responses = backend.upload_files(uploads)
-    failed = [r for r in responses if getattr(r, "error", None)]
-    if failed:
-        details = "; ".join(f"{r.path}: {r.error}" for r in failed)
-        raise RuntimeError(f"failed to upload REPL bundle into sandbox: {details}")
+    modules_b64 = _runner_payload(package_dir)
+    cell_b64 = base64.b64encode(code.encode())
+    module_order = ",".join(_RUNNER_MODULES)
 
-    # The session root is the same directory the sandbox treats as the
-    # project (for local sandboxes: the launch dir, identical to the
-    # host path; for remote providers: wherever the project was set up).
-    # The interpreter is the dcode process's own: the runner needs the
-    # packages of the venv dcode runs in (tree-sitter grammars, the LSP
-    # client's deps). The seatbelt/bwrap profiles re-allow that venv for
-    # reads/exec, so interpreter + site-packages work inside the fence.
     import sys
 
-    cmd = (
-        f"mkdir -p '{_REMOTE_BASE}' && "
-        f"'{sys.executable}' '{_REMOTE_BASE}/cell_runner_main.py' '{session_root}' 2>&1"
-    )
+    args = [
+        sys.executable,
+        "-c",
+        _BOOTSTRAP,
+        session_root,
+        modules_b64.decode(),
+        module_order,
+        cell_b64.decode(),
+    ]
+    cmd = " ".join(shlex.quote(arg) for arg in args)
+    argv_bytes = len(cmd.encode())
+    try:
+        arg_max = os.sysconf("SC_ARG_MAX")
+    except (ValueError, OSError, AttributeError):
+        arg_max = -1
+    if arg_max != -1 and argv_bytes > arg_max:
+        msg = (
+            f"cell is too large for one process invocation on this OS "
+            f"({argv_bytes} bytes of argv; SC_ARG_MAX is {arg_max})"
+        )
+        raise RuntimeError(msg)
+
     response = backend.execute(cmd, timeout=300)
     exit_code = response.exit_code
     out = response.output or ""

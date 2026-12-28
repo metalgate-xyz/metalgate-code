@@ -10,7 +10,7 @@
     {
       "name": "context_tools",
       "source": "./plugins/context_tools",
-      "description": "code_context_repl: a Python REPL exposing tree-sitter and the ty (Python) / gopls (Go) language servers as-is — raw parse/dump/LSP with no per-language wrapping. Same security level as the execute tool: sandboxed execution when the session has a sandbox.",
+      "description": "code_context_repl: a Python REPL exposing tree-sitter and the ty (Python) / gopls (Go) language servers as-is — raw parse/dump/LSP with no per-language wrapping. Same security level as the execute tool: in-process when unsandboxed; cells exec'd in memory inside the session's own sandbox when one is.",
       "author": "metalgate"
     },
     {

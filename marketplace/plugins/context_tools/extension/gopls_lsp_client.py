@@ -1,6 +1,6 @@
 """LSP client for ``gopls`` running on the host.
 
-Manages a persistent ``gopls serve`` subprocess via :mod:`subprocess`,
+Manages the ``gopls serve`` subprocess via :mod:`subprocess`,
 communicating using the Language Server Protocol (JSON-RPC over stdio with
 ``Content-Length`` framing).
 
@@ -22,7 +22,7 @@ logger = logging.getLogger("metalgate_code")
 
 
 class GoplsLspClient(LspBaseClient):
-    """Persistent LSP client for ``gopls serve`` on the host.
+    """LSP client for ``gopls serve`` on the host.
 
     The server process is started lazily on first request and kept alive
     for the lifetime of the client.  All LSP requests are serialised through

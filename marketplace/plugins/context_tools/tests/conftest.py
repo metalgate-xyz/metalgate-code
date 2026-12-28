@@ -10,14 +10,22 @@ in ``sys.modules`` under the dotted path the tests import.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
+import tempfile
 import types
 from pathlib import Path
 
-# The quarantined legacy suites (tests/legacy/) import tracer-era modules
-# that no longer exist; keep pytest from collecting them. They remain on
-# disk as the ground-truth record for the port (see legacy/README.md).
-collect_ignore_glob = ["legacy/*"]
+# `deepagents_code` validates its profile root at import time (see
+# deepagents_code._paths) and raises DeepAgentsHomeError when the default
+# $HOME/.deepagents is missing or unreadable. Point any test that imports
+# deepagents_code at an isolated, throwaway profile under $TMPDIR so the
+# suite never depends on the developer's real profile. An explicitly set
+# DEEPAGENTS_HOME wins.
+if "DEEPAGENTS_HOME" not in os.environ:
+    _profile = Path(tempfile.mkdtemp(prefix="context_tools-dcode-home-"))
+    os.environ["DEEPAGENTS_HOME"] = str(_profile)
+
 
 _TESTS = Path(__file__).resolve().parent  # .../context_tools/tests
 _PLUGIN = _TESTS.parent  # .../context_tools

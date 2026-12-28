@@ -1,83 +1,76 @@
 """dcode extension factory for the code context REPL.
 
 Registers one tool, ``code_context_repl(code)``, exposing tree-sitter
-and the language servers (ty, gopls) as-is. See the package docstring
+and the language servers (ty, gopls). See the package docstring
 for the security model: cells run at exactly the trust level of the
 ``execute`` tool — in-process when no sandbox is configured, and
-through the session's own sandbox backend (same fence, same scrubbed
-environment) when one is.
+inside the session's own sandbox when one is.
 
-Unlike the old seven wrapped tools, nothing here is language-specific:
-the tool surface is identical for every language in the registry
-(:mod:`ts_registry`), and the model does the result interpretation the
-per-language tracers used to hardcode.
+Nothing here is language-specific: the tool surface is identical
+for every language in the registry (:mod:`ts_registry`), and the model
+does the result interpretation.
+
+The tool is registered as an explicit LangChain tool (see
+:func:`extension`), with ``handle_tool_error`` set: failures raise
+``ToolException`` and reach the model as error messages with
+``status="error"`` rather than propagating out of the tool.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+import traceback
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from langchain_core.tools import ToolException, tool
 
 if TYPE_CHECKING:
     from deepagents_code.extensions import ExtensionAPI
 
-#: Result cap, matching runner._TRUNCATE_CHARS, applied on both paths —
-#: sandboxed cells return combined execute output which can exceed it.
-_MAX_RESULT_CHARS = 30_000
-
 _SANDBOX_TYPE_VAR = "DEEPAGENTS_CODE_SERVER_SANDBOX_TYPE"
 
 
-def _truncate(text: str) -> str:
-    if len(text) <= _MAX_RESULT_CHARS:
-        return text
-    half = _MAX_RESULT_CHARS // 2
-    return (
-        text[:half]
-        + "\n… [truncated; re-run with a narrower cell or print only the "
-        + "fields you need] …\n"
-        + text[-half:]
-    )
-
-
 def _package_dir() -> Path:
-    """Directory holding the bundle files (this module's package)."""
+    """Directory holding the runner modules (this module's package)."""
     return Path(__file__).resolve().parent
 
 
 class _LocalRunner:
     """In-process cell runner for unsandboxed sessions.
 
-    Holds one persistent ContextSession: LSP clients stay alive across
-    calls and the cell variable namespace persists. Unfenced — the same
-    trust level as the ``execute`` tool on a local-shell launch, which
-    is the only configuration this class is used in.
+    One fresh ContextSession per cell, same trust level as the ``execute``
+    tool on a local-shell launch — the only configuration this class is
+    used in. No cross-cell state, matching the sandboxed path: the model
+    cannot rely on variables or on warm LSP servers surviving a call.
     """
 
     def __init__(self, cwd: str) -> None:
         import runner as runner_mod
 
         self._runner = runner_mod
-        self._session = runner_mod.make_session(cwd)
-        self._session._namespace = {}  # persistent cross-cell namespace
+        self._cwd = cwd
 
     def run_cell(self, code: str) -> str:
-        return self._runner.run_cell(self._session, code)
+        session = self._runner.make_session(self._cwd)
+        try:
+            return self._runner.run_cell(session, code)
+        finally:
+            session.stop()
 
     def stop(self) -> None:
-        self._session.stop()
+        # No session is held between calls, so nothing to release.
+        return
 
 
 class _SandboxedRunner:
-    """Per-cell fenced runner for sandboxed sessions.
+    """Per-cell runner for sandboxed sessions.
 
-    Reconnects once (lazily) to the session's sandbox and uploads the
-    bundle per call; every cell executes through ``backend.execute()``,
-    i.e. inside the same fence as the ``execute`` tool. No persistent
-    process and no cross-cell namespace — accepted cost of the fence
-    (a single cell can batch many LSP queries).
+    Reconnects once (lazily) to the session's sandbox and carries every
+    cell plus the runner modules into the sandbox in the command line that
+    ``execute()`` runs; nothing is written into the project for the REPL.
+    Each cell is a fresh process; each cell is isolated.
     """
 
     def __init__(self, cwd: str) -> None:
@@ -89,13 +82,13 @@ class _SandboxedRunner:
 
         if self._backend is None:
             # Raises on any reconnect failure — never downgrades to
-            # unfenced execution for a sandboxed session.
+            # unsandboxed execution for a sandboxed session.
             backend = sandbox_dispatch.active_sandbox()
             if backend is None:
                 raise RuntimeError(
                     "this session is configured with a sandbox but the "
                     "sandbox backend could not be reconnected; refusing to "
-                    "run the cell unfenced"
+                    "run the cell without the sandbox"
                 )
             self._backend = backend
         return sandbox_dispatch.run_cell_sandboxed(
@@ -120,9 +113,10 @@ async def extension(api: ExtensionAPI) -> None:
         executor = _SandboxedRunner(cwd)
     else:
         # Session construction only does venv discovery, but keep the
-        # event loop clean the way the old factory did for its setup.
+        # event loop clean; session construction does blocking I/O.
         executor = await asyncio.to_thread(_LocalRunner, cwd)
 
+    @tool
     def code_context_repl(code: str) -> str:
         """Run a Python cell with code-context helpers (tree-sitter + LSP).
 
@@ -142,20 +136,27 @@ async def extension(api: ExtensionAPI) -> None:
         (definition / references / hover / workspace_symbol) per fact
         you need; batch several queries into a single cell.
 
-        Variables persist across calls when cells run in-process
-        (unsandboxed sessions); under a sandbox each cell is isolated,
-        so batch related queries into one cell.
+        Each cell is isolated: variables and LSP state do not carry
+        across calls. Batch related queries into one cell.
 
-        Returns captured stdout plus the last expression's repr. Errors
-        surface as traceback text in the result, not as tool failures.
+        Returns captured stdout plus the last expression's repr. Exceptions
+        in the cell come back as traceback text in the result. If the runner
+        itself fails (for example the sandbox is misconfigured), the tool
+        reports the failure.
+
+        URIs passed to LSP calls are ``file://`` + absolute path.
         """
         try:
-            return _truncate(executor.run_cell(code))
-        except Exception:  # noqa: BLE001 - tool errors surface in-band
-            import traceback
-
+            return executor.run_cell(code)
+        except Exception as exc:
             tb = traceback.format_exc(limit=6)
-            return f"ERROR (runner):\n{tb}"
+            raise ToolException(f"code_context_repl failed:\n{tb}") from exc
 
+    # ToolException raised by the tool must become a `ToolMessage` with
+    # status="error". `handle_tool_error` is a BaseTool field, so it is
+    # set on the tool instance, not passed to the decorator.
+    code_context_repl = code_context_repl.model_copy(
+        update={"handle_tool_error": True}
+    )
     api.register_tool(code_context_repl)
     api.on_shutdown(executor.stop)
