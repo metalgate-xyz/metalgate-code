@@ -9,6 +9,7 @@ dependencies = [
     "evroc-dcode",
     "dcode-seatbelt-sandbox",
     "dcode-bubblewrap-sandbox",
+    "xgrep-search",
 ]
 
 [tool.uv.sources]

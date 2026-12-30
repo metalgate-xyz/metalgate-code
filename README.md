@@ -58,6 +58,7 @@ EVROC_API_KEY=sk-... ./run.sh --model evroc:zai-org/GLM-5.3
 | ------ | ---- | ------- |
 | `dynamic_tools` | always | Register `.py` tools from `.metalgate/tools` as model tools. |
 | `lazy-mcp` | always | Spawn the lazy-mcp MCP server from the project root. |
+| `xgrep` | always | Spawn the xgrep indexed code search MCP server. |
 | `seatbelt_sandbox_awareness` / `bubblewrap_sandbox_awareness` | sandboxed | Sandbox guidance for the current platform. |
 | `local_sandbox_support` | sandboxed | Keep dcode offload storage inside `DEEPAGENTS_HOME`. |
 
@@ -78,7 +79,7 @@ evroc-dcode/                                # pip-installable provider package
         └── _profiles.py                    # builds _PROFILES from models.json at import time
 marketplace/
 ├── .claude-plugin/marketplace.json         # marketplace catalog (name + plugins[])
-└── plugins/                                # dynamic_tools, lazy-mcp, sandbox awareness, local_sandbox_support
+└── plugins/                                # dynamic_tools, lazy-mcp, xgrep, sandbox awareness, local_sandbox_support
 seatbelt-sandbox/                           # dcode-seatbelt-sandbox (macOS)
 bubblewrap-sandbox/                         # dcode-bubblewrap-sandbox (Linux)
 ```

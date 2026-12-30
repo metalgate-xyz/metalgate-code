@@ -1,0 +1,7 @@
+{
+  "name": "xgrep",
+  "version": "0.1.0",
+  "displayName": "xgrep",
+  "description": "Declares the xgrep indexed code search MCP server for fast indexed code search over the project directory.",
+  "author": "metalgate"
+}

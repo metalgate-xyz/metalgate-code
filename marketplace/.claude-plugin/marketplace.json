@@ -30,6 +30,12 @@
       "source": "./plugins/lazy-mcp",
       "description": "Declares the lazy-mcp stdio MCP server so dcode spawns it with the project root as its cwd instead of the backend scratch directory that user-level servers inherit.",
       "author": "metalgate"
+    },
+    {
+      "name": "xgrep",
+      "source": "./plugins/xgrep",
+      "description": "Declares the xgrep indexed code search MCP server for fast indexed code search over the project directory.",
+      "author": "metalgate"
     }
   ]
 }

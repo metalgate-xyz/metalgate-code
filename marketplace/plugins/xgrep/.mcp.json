@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "xgrep": {
+      "command": "xg",
+      "args": ["serve", "--root", "${CLAUDE_PROJECT_DIR}"],
+      "env": {
+        "XGREP_CACHE_DIR": "${TMPDIR}/xgcache"
+      }
+    }
+  }
+}
