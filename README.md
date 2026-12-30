@@ -3,7 +3,7 @@
 A uv project that launches the [deepagents code](https://docs.langchain.com/oss/deepagents/code/overview) (`dcode`) CLI with:
 
 - **`evroc-dcode`** — a pip-installed model provider package (`ChatOpenAI` subclass) wired through `config.toml` as an arbitrary provider via `class_path`.
-- **Marketplace plugins** — `dynamic_tools`, `context_tools`, and `lazy-mcp` are installed on every launch; sandbox plugins are added when running sandboxed (see below).
+- **Marketplace plugins** — `dynamic_tools` and `lazy-mcp` are installed on every launch; sandbox plugins are added when running sandboxed (see below).
 
 ## Setup
 
@@ -57,7 +57,6 @@ EVROC_API_KEY=sk-... ./run.sh --model evroc:zai-org/GLM-5.3
 | Plugin | When | Purpose |
 | ------ | ---- | ------- |
 | `dynamic_tools` | always | Register `.py` tools from `.metalgate/tools` as model tools. |
-| `context_tools` | always | Symbol search for Go and Python. |
 | `lazy-mcp` | always | Spawn the lazy-mcp MCP server from the project root. |
 | `seatbelt_sandbox_awareness` / `bubblewrap_sandbox_awareness` | sandboxed | Sandbox guidance for the current platform. |
 | `local_sandbox_support` | sandboxed | Keep dcode offload storage inside `DEEPAGENTS_HOME`. |
@@ -79,7 +78,7 @@ evroc-dcode/                                # pip-installable provider package
         └── _profiles.py                    # builds _PROFILES from models.json at import time
 marketplace/
 ├── .claude-plugin/marketplace.json         # marketplace catalog (name + plugins[])
-└── plugins/                                # dynamic_tools, context_tools, lazy-mcp, sandbox awareness, local_sandbox_support
+└── plugins/                                # dynamic_tools, lazy-mcp, sandbox awareness, local_sandbox_support
 seatbelt-sandbox/                           # dcode-seatbelt-sandbox (macOS)
 bubblewrap-sandbox/                         # dcode-bubblewrap-sandbox (Linux)
 ```

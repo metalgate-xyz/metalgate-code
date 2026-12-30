@@ -8,12 +8,6 @@
       "author": "metalgate"
     },
     {
-      "name": "context_tools",
-      "source": "./plugins/context_tools",
-      "description": "code_context_repl: a Python REPL exposing tree-sitter and the ty (Python) / gopls (Go) language servers as-is — raw parse/dump/LSP with no per-language wrapping. Same security level as the execute tool: in-process when unsandboxed; cells exec'd in memory inside the session's own sandbox when one is.",
-      "author": "metalgate"
-    },
-    {
       "name": "seatbelt_sandbox_awareness",
       "source": "./plugins/seatbelt_sandbox_awareness",
       "description": "Injects macOS seatbelt sandbox guidance into the system prompt when dcode runs under the seatbelt sandbox: writable surface, temp dir rules, denied-access protocol.",

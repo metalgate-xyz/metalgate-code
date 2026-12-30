@@ -9,10 +9,6 @@ dependencies = [
     "evroc-dcode",
     "dcode-seatbelt-sandbox",
     "dcode-bubblewrap-sandbox",
-    "tree-sitter",
-    "tree-sitter-python",
-    "tree-sitter-go",
-    "ty>=0.0.80",
 ]
 
 [tool.uv.sources]
@@ -36,7 +32,6 @@ addopts = "--import-mode=importlib"
 testpaths = [
     "evroc-dcode/tests",
     "marketplace/plugins/dynamic_tools/tests",
-    "marketplace/plugins/context_tools/tests",
     "marketplace/plugins/seatbelt_sandbox_awareness/tests",
     "marketplace/plugins/bubblewrap_sandbox_awareness/tests",
     "marketplace/plugins/local_sandbox_support/tests",
